@@ -1,0 +1,26 @@
+{
+ "seed": 303,
+ "finished": false,
+ "error": "TaskAbort: item lost in the well between the cartons (no pinchable edge on the conveyor floor)",
+ "sealed_ok": false,
+ "carton_ok": false,
+ "sim_time": 46.1,
+ "recoveries": [
+  [
+   46.1,
+   "grip_fault",
+   "item_in_well"
+  ]
+ ],
+ "faults": [
+  [
+   33.3,
+   "F1_grip_loss"
+  ],
+  [
+   36.5,
+   "F1_end"
+  ]
+ ],
+ "f2_events": 0
+}

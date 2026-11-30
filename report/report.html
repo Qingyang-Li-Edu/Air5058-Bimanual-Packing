@@ -1,0 +1,373 @@
+<!doctype html><html><head><meta charset="utf-8"><title>AIR 5058 期末项目报告</title><style>
+@page{size:A4;margin:18mm 16mm}
+body{font-family:"PingFang SC","Hiragino Sans GB","Helvetica Neue",Arial,sans-serif;font-size:10.5pt;line-height:1.55;color:#222}
+h1{font-size:20pt;border-bottom:2px solid #333;padding-bottom:4px} h2{font-size:14.5pt;margin-top:20px;border-bottom:1px solid #aaa;padding-bottom:2px}
+h3{font-size:12pt;margin-top:14px} table{border-collapse:collapse;width:100%;margin:8px 0;font-size:9.3pt;page-break-inside:avoid}
+th,td{border:1px solid #999;padding:3px 6px;vertical-align:top} th{background:#eee}
+code{font-family:Menlo,monospace;font-size:8.8pt;background:#f3f3f3;padding:0 2px} pre{background:#f3f3f3;padding:8px;font-size:8.5pt;white-space:pre-wrap;page-break-inside:avoid}
+pre code{background:none} img{max-width:100%;display:block;margin:6px auto;page-break-inside:avoid} hr{border:0;border-top:1px solid #ccc}
+</style></head><body><h1>AIR 5058 期末项目报告</h1>
+<p><strong>双臂包装工位:平板商品"滑到桌沿 → 悬挂夹取并扫码 → 倾斜入箱 → 填充垫 → 折箱盖 → 推送封箱"</strong></p>
+<p>两台 UR5e + Robotiq 2F-85 · MuJoCo 4.0.1 · Python 3.13 · 基于模型的方法(有限状态机 + mink 微分逆运动学 + 导纳力控)</p>
+<p>所有数字来自 <code>experiments/run_batch.py</code> 的自动记录(每条都带代码版本哈希,见 <code>PROGRESS.md</code>)。本报告的最终数字对应代码版本 <code>7b87d732</code>。</p>
+<hr />
+<h2>1. 摘要</h2>
+<p>我们做了一个物流包装工位的仿真:商品随机地放在装箱台上,系统要识别它是什么商品(S 或 M),选对纸箱,把它装进去,放一块填充垫,折好纸箱盖,再把纸箱推到封箱机封好。整个流程有 6 个运动步骤,其中 5 步需要两臂配合,全程自动运行。</p>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>连续 10 次试验,四种随机/不确定性全开</strong>(种子 400–409)</td>
+<td><strong>10/10 成功</strong>,其中 8 次 F1 掉落后在纸箱内恢复、2 次掉在桌面后重抓</td>
+</tr>
+<tr>
+<td>无故障 40 次(种子 300–339)</td>
+<td>39/40(97.5%,Wilson 95% 区间下限约 87%),唯一失败是已知偶发(见 §8.4)</td>
+</tr>
+<tr>
+<td>消融:关掉故障恢复</td>
+<td>10/10 → 8/10</td>
+</tr>
+<tr>
+<td>消融:关掉力控制</td>
+<td>10/10 → <strong>0/10</strong>(折盖时 9 次卡死、1 次没封箱)</td>
+</tr>
+<tr>
+<td>消融:强相机故障下关掉滤波/门控/投票</td>
+<td>10/10 → 7/10</td>
+</tr>
+<tr>
+<td>失败案例(可复现,已录视频)</td>
+<td>4 个,见 §8</td>
+</tr>
+<tr>
+<td>平台</td>
+<td>macOS 本机;Linux 容器(无显示器,osmesa 渲染)完整复现</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>2. 任务选择与现实依据</h2>
+<p>选题是"<strong>双臂协同的大件/平板商品装箱</strong>"。我们的原则是每一个物体、夹取方式、工位夹具和故障都要对应真实物流里的做法,不为了让任务变简单而加不真实的设定。</p>
+<table>
+<thead>
+<tr>
+<th>仿真中的元素</th>
+<th>真实对应</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>俯视相机 + 扫码隧道(臂间的固定相机,看悬挂商品的底面)</td>
+<td>机器人"induction"分拣线在转运途中扫码</td>
+</tr>
+<tr>
+<td>装箱工位的低矮侧导板 + 可降下的挡停</td>
+<td>自动装箱工位必有的侧导板和 pop-up 挡停</td>
+</tr>
+<tr>
+<td>撑开纸箱大盖的 flap holder,折盖时收回</td>
+<td>工位的盖板撑片/导板</td>
+</tr>
+<tr>
+<td>封箱机:纸箱必须在封箱线上、两个大盖都合上才封</td>
+<td>半自动封箱机</td>
+</tr>
+<tr>
+<td>把平板商品先滑到桌沿再从边上夹</td>
+<td>薄物体的"预抓取滑动"(Hang 2019;Eppner 2015)</td>
+</tr>
+<tr>
+<td>悬挂姿态下读码,倾斜放入纸箱</td>
+<td>平板商品装箱的常规手法</td>
+</tr>
+</tbody>
+</table>
+<p><strong>为什么难</strong>(对应评分里"任务设计 30%"):</p>
+<ol>
+<li>商品是薄平板,桌上无法直接夹,要先滑到桌沿,再靠两个夹爪夹住悬出的边。</li>
+<li>商品内部有可滑动的配重(0.6–1.0 kg,位置偏移 ±30%),质心变化会改变拖动时的转动和夹持受力。</li>
+<li>纸箱大盖带记忆弹簧,折下去会弹回,必须有一只手压住接缝,另一只手去推。</li>
+<li>纸箱底面和传送带之间摩擦很低(μ 0.25),推一下就会滑走。</li>
+</ol>
+<hr />
+<h2>3. 仿真场景</h2>
+<ul>
+<li><strong>机器人</strong>:两台相同的 6 自由度 UR5e,装在两个底座上(−0.22, ±0.25, −0.20),夹爪是 Robotiq 2F-85。机器人模型取自 MuJoCo Menagerie。</li>
+<li><strong>布局</strong>:装箱台(桌面 z=0,近机器人一侧桌沿 x=0.30)在机器人前方;两个纸箱(A 对应 S 商品,B 对应 M 商品)放在桌沿和底座之间的低位传送带上(z=−0.40),形成一个"井"。每个纸箱有低矮侧导板和可降挡停。</li>
+<li><strong>物体</strong>:商品是刚体盒子,一面贴 ArUco 位姿标记,另一面贴 SKU 码,哪面朝上随机;纸箱是 FEFCO 0201 标准开槽箱,大盖和小盖各有铰链,大盖有记忆弹簧;填充垫是软垫。</li>
+<li><strong>光照和纹理</strong>:带光照的地面、桌面纸板纹理、纸箱纸板色、UR5e 原厂材质;3D 画面见 §7 的关键帧图。</li>
+<li><strong>视角</strong>:俯视相机 (0.35, 0, 1.15),640×480,用于所有视觉估计;另有一个扫码相机。</li>
+</ul>
+<p><code>config.yaml</code> 里是全部尺寸和物理参数,<code>sim/scene_builder.py</code> 负责搭建场景。</p>
+<hr />
+<h2>4. 步骤分解</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>步骤</th>
+<th>臂</th>
+<th>终止条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><strong>顶面按压拖动滑到桌沿</strong>:两个闭合指尖压住商品顶面(导纳,约 15 N),拖向机器人;两指差动拖动纠正偏航,同向拖动把商品居中。指尖打滑(F/T 接触丢失 &gt; 0.4 s)则抬起重压,最多 3 次</td>
+<td>双臂(非抓取)</td>
+<td>悬出桌沿约 4 cm,偏航 &lt; 3°,横向偏差 &lt; 6 mm</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong>边缘夹取 + 悬挂抬起 + 扫码</strong>:两个夹爪夹住悬出的边(间距 0.18 m),抬起 20 cm,手腕俯仰 90° 让商品竖直悬挂,把底面送到扫码相机前。SKU 码用 5 帧多数票 + 外形尺寸一致性来决定纸箱</td>
+<td>双臂(抓取)</td>
+<td>夹持后和悬挂后两爪间隙都在厚度的 0.6–1.2 倍,SKU 已确定</td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong>悬挂搬运 + 倾斜入箱</strong>:搬到纸箱上方,把底边降到近侧箱壁旁,向远离机器人方向倾斜 25–40°,F/T 触底确认后张开,沿弧线继续 30°。商品平躺落入箱内。视觉检查是否躺平,不平则推倒,再两点按压整平</td>
+<td>双臂(抓取)</td>
+<td>商品标记在纸箱范围内且朝上</td>
+</tr>
+<tr>
+<td>4</td>
+<td><strong>放填充垫</strong>:纸箱同侧的手从自己的料仓取垫,放在商品上,另一只手待命</td>
+<td>单臂</td>
+<td>垫的色块在纸箱内</td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>折箱盖</strong>(RSC 顺序):工位收回撑片;两臂镜像地把两个小盖扫平,再各折一个大盖。扫掠时指尖法向位置用约 4 N 导纳调节,盖板实际在哪就跟到哪;靠近封箱机一侧的手(holder)扫完后停在接缝上继续压住</td>
+<td>双臂</td>
+<td>所有扫掠已跟踪完成且没有卡死(&lt; 60 N 持续 0.5 s)</td>
+</tr>
+<tr>
+<td>6</td>
+<td><strong>压住 + 同步推送到封箱机</strong>:holder 以 12 N 压住接缝防止大盖弹回,另一只手(pusher)到入料端壁,挡停降下,两臂按同一条最小加加速度轨迹把纸箱推 9 cm 到封箱线,封箱机封箱</td>
+<td>双臂</td>
+<td>停止后两个大盖标记可见、平整(倾角 &lt; 12°)且位置在封箱线 ±4 cm</td>
+</tr>
+</tbody>
+</table>
+<p>步骤 1、2、3、5、6 是双臂协同(两只手同时抓取或同时扫掠),步骤 4 是单臂。</p>
+<hr />
+<h2>5. 随机性与不确定性</h2>
+<p>全部由 <code>sim/uncertainty.py</code> 里带种子的模型生成,每个事件都有日志,HUD 上实时显示。</p>
+<h3>5.1 随机初始设置(两种)</h3>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>内容</th>
+<th>不处理会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>R1</strong></td>
+<td>商品在装箱台来料区的位置 x、y 均匀随机,偏航 U(±12°),对纸箱范围做拒绝采样</td>
+<td>固定动作会压偏、夹不到</td>
+</tr>
+<tr>
+<td><strong>R2</strong></td>
+<td>商品尺寸 S/M(决定用哪个纸箱)、配重质量 U(0.6, 1.0) kg、配重初始偏移 U(±30%)、SKU 码朝上/朝下各 50%</td>
+<td>不看码就会选错纸箱;质心偏移改变拖动时的转动和夹持受力</td>
+</tr>
+</tbody>
+</table>
+<h3>5.2 运行期不确定性(两种)</h3>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>内容</th>
+<th>不处理会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>F1 夹爪失效</strong></td>
+<td>两个夹爪同时断供(共模电源/驱动故障)3–4.5 s,夹持力消失。触发时刻在夹持累计时间上随机(实测累计 13–22 s,保证每次都触发)。只有商品低于 10 cm 悬在桌面上或在纸箱范围内时才计数</td>
+<td>商品掉落;开环流程会带着空夹爪继续</td>
+</tr>
+<tr>
+<td><strong>F2 相机故障</strong></td>
+<td>每帧用 Gilbert–Elliott 两状态链(p_gb 0.12,p_bg 0.45)决定好/坏;坏状态 = 丢帧、图像抖动(σ≈6 px,折合几厘米)或 SKU 误读。另有脚本化整段黑屏(<code>--blackout</code>)和强度更高的变体</td>
+<td>单帧读数会选错纸箱或夹偏</td>
+</tr>
+</tbody>
+</table>
+<p>F1 单个夹爪失效是无害的(另一个夹爪能撑住商品),所以我们把两个同时失效作为设定,这也是真实中共用电源/总线时会发生的。</p>
+<hr />
+<h2>6. 算法</h2>
+<p>整体是<strong>感知 → 决策 → 控制</strong>三层,软件结构:</p>
+<pre><code>perception/   ArUco+PnP 位姿、卡尔曼滤波+马氏门控、SKU 投票、纸箱轮廓估计、盖板闭合检查
+fsm/          技能(生成器,每 20 ms 驱动一步)+ 任务状态机 + 监视器
+control/      mink 微分 IK、碰撞约束、导纳控制、双臂共享时间基
+sim/          场景、传感器、不确定性模型、工位执行器
+viz/          HUD 视频、轨迹/误差图
+eval/         真值读取(只用于评分和作图)
+</code></pre>
+<p><strong>真值隔离</strong>:<code>perception/</code>、<code>control/</code>、<code>fsm/</code> 只能看到 <code>SensorPacket</code>(俯视 RGB、扫码 RGB、关节编码器、夹爪编码器、腕部 F/T、时间),<code>tests/test_isolation.py</code> 用测试强制检查。物体真值只在 <code>eval/ground_truth.py</code> 里读,只用于评分和画图。</p>
+<h3>6.1 感知</h3>
+<ul>
+<li>用 ArUco(DICT_4X4_50)+ <code>solvePnP(IPPE_SQUARE)</code> 估商品位姿,z 用桌面平面先验。</li>
+<li><strong>常数速度卡尔曼滤波 + 马氏门控</strong>:门控挡掉抖动帧;如果连续 4 帧(1.5 s 内)都被拒绝但彼此一致,说明是滤波错了,重启跟踪(防止门控锁死)。拖动时把指令位移作为过程输入,让估计跟着手走。</li>
+<li><strong>SKU 投票</strong>:K 帧多数票,再用外形尺寸做一致性检查,两者矛盾就判为未解析并中止(安全停机),不会选错纸箱。</li>
+<li>夹持阶段用两个夹爪位置反推商品位姿;纸箱位姿用手臂离开视野时的外轮廓中位数估计;封箱后用大盖上的标记检查是否合好。</li>
+<li>一个有用的小修复:位姿解在标记半遮挡时会出 NaN,而 <code>NaN &gt; 门限</code> 是 False,会绕过门控污染状态。现在检测非有限值并丢弃该测量(种子 338 的失败根因)。</li>
+</ul>
+<h3>6.2 决策(任务状态机)</h3>
+<p>状态:<code>STEP1 → STEP2 → STEP3 → SETTLE → STEP4 → STEP5 → STEP6 → DONE</code>,外加 <code>RECOVERY</code> 和 <code>ABORT</code>。技能是生成器,<code>drive()</code> 每个控制周期调用 <code>monitor()</code>,监视器可以向正在运行的技能里抛异常。</p>
+<p><strong>F1 恢复</strong>(掉落监视器只在"夹紧后到计划松手前"启用):任何一个夹爪间隙大于厚度的 1.35 倍或小于 0.45 倍,抛 <code>GripFault</code>,进入 RECOVERY:</p>
+<ol>
+<li>双爪张开,等夹爪驱动重新响应闭合命令(故障自己会解除);</li>
+<li>上抬、回到待命位姿、观察;</li>
+<li>物体在桌面 → 回到步骤 1 重抓(尺寸类别保持,最多 3 次);物体掉在两个纸箱之间的井里 → 中止(井底没有可夹的边,本工位无法恢复);否则判断物体在纸箱内 → SETTLE(检查是否躺平、必要时推倒、整平)后继续步骤 4。</li>
+</ol>
+<p><strong>F2 恢复</strong>:单个坏帧由估计器吸收(门控 + 投票);相机 1 s 没有新帧则暂停双臂(<code>WAIT_SENSOR</code>),20 s 还没恢复就中止;SKU 无法确定则中止。</p>
+<h3>6.3 控制</h3>
+<ul>
+<li>mink 微分 IK:每个臂一个位姿任务 + 姿态任务,带关节位置/速度限制和碰撞限制(臂间、连杆对桌面、对纸箱的禁入盒,禁入盒跟随纸箱当前状态——盖板折下后上方空间释放)。<strong>QP 无解时从不丢弃碰撞限制</strong>,原地保持,连续超过 1 s 就抛 <code>TrackInfeasible</code>。</li>
+<li>规划前先用离线仿真(<code>candidates</code> + <code>rollout</code>)筛选"能被连续跟踪且无碰撞"的 IK 分支。</li>
+<li>双臂运动共用一条时间基,按跟踪误差限速;一手固定、一手操作时位置优先、姿态权重降低。</li>
+<li><strong>导纳控制</strong>:对重力补偿后的腕部 F/T 做导纳,用于下压(15 N)、flap 扫掠(4 N)、触底判断和 Step 6 的压接缝(12 N,阻尼 2000 N·s/m)。</li>
+</ul>
+<hr />
+<h2>7. 实验结果</h2>
+<h3>7.1 主实验:连续 10 次试验(R1+R2+F1+F2 全开)</h3>
+<p><code>python -m experiments.run_batch --n 10 --start 400 --f1 --f2</code>,种子 400–409,代码 <code>7b87d732</code>。</p>
+<ul>
+<li><strong>成功率 10/10(100%)</strong>(成功 = 纸箱在封箱线上且封好、两个大盖都合上、商品和垫都在箱内,全部由真值判定)。S 5/5,M 5/5。</li>
+<li>每次试验都触发了 F1;系统恢复了 10 次:<strong>8 次 <code>carton_settle</code></strong>(掉进纸箱,检查后继续)、<strong>2 次 <code>table_restart</code></strong>(掉在桌面,回到步骤 1 重抓)。</li>
+<li>F2 每次试验平均触发约 125 次(抖动 438、误读 428、丢帧 392,共 10 次试验)。</li>
+<li>平均总时长(仿真时间)<strong>215.7 s</strong>(标准差 13.0,203–242 s);对照无故障的 200.7 s(标准差 8.3),故障恢复额外花约 15 s。</li>
+</ul>
+<h3>7.2 留出批量:无故障 40 次</h3>
+<p>种子 300–339(F1/F2 关,R1+R2 开):<strong>39/40(97.5%)</strong>。S 26/27,M 13/13。每步完成时间(平均,sim 秒):Step 1 15.1、Step 2 40.1、Step 3 106.4、Step 4 130.5、Step 5 172.8、Step 6 200.7。唯一失败是 332,见 §8.4。</p>
+<h3>7.3 消融与对比</h3>
+<p>同一组种子 400–409,同一份最终代码,只改一个因素。</p>
+<table>
+<thead>
+<tr>
+<th>配置</th>
+<th>成功</th>
+<th>失败原因</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>完整系统,F1+F2</strong></td>
+<td><strong>10/10</strong></td>
+<td>—</td>
+</tr>
+<tr>
+<td>关闭故障恢复(<code>--no-recovery</code>),F1+F2</td>
+<td>8/10</td>
+<td>404、406:F1 掉在桌面后继续执行,悬挂阶段夹空(<code>GripLost</code>)</td>
+</tr>
+<tr>
+<td>关闭力控制(下压、折盖全部开环),无故障</td>
+<td><strong>0/10</strong></td>
+<td>9 次折盖卡死(71–131 N),1 次没封上</td>
+</tr>
+<tr>
+<td>强 F2(p_gb 0.35,p_bg 0.30),有滤波/门控/投票</td>
+<td>10/10</td>
+<td>—</td>
+</tr>
+<tr>
+<td>强 F2,<strong>无</strong>滤波/门控/投票</td>
+<td>7/10</td>
+<td>408、409:SKU 无法确定;401:没封上(S 只有 2/5)</td>
+</tr>
+<tr>
+<td>默认强度 F2,无滤波/门控/投票</td>
+<td>10/10</td>
+<td>—</td>
+</tr>
+<tr>
+<td>F2 持续损坏(<code>--f2-persistent</code>)</td>
+<td>5/10</td>
+<td>400、407:找不到可行取件分支;404、408:SKU 无法确定;406:恢复后找不到物体</td>
+</tr>
+</tbody>
+</table>
+<p>读法:</p>
+<ol>
+<li><strong>力控制是决定性的</strong>:没有导纳,折盖会把纸板压坏(卡死),成功率从 10/10 掉到 0/10。</li>
+<li><strong>故障恢复有明确收益</strong>:10/10 对 8/10(+20 个百分点)。无恢复也不会塌到 0,因为 F1 只要发生在物体已落入纸箱之后就不致命,开环流程照样做完;致命的是掉在桌面的情形。</li>
+<li><strong>滤波/门控/投票</strong>:默认强度的 F2 下看不出区别(都是 10/10),强度提高后差距显现(10/10 对 7/10)。样本只有 10 次,差距 3 次,统计上偏弱,我们只能说"强 F2 下有收益的迹象",不宜夸大。</li>
+<li>之前旧版代码上同样的消融得到过 6/10(无恢复)和 9/10(有恢复),这次最终版是 8/10 对 10/10。两次方向一致,幅度有差异,说明 10 次的样本量下,单个种子的波动就能改变几个百分点。</li>
+</ol>
+<h3>7.4 图</h3>
+<p>下面是 <code>out/demo_402</code>(种子 402,F1+F2,有恢复)的图;其他试验由同一脚本生成。</p>
+<p><strong>3D 末端轨迹</strong>(蓝=左臂,红=右臂,黑叉=故障发生点,绿虚线=商品真值):</p>
+<p><img alt="3D 轨迹" src="figs/demo_402_fig_traj3d.png" /></p>
+<p><strong>机器人—目标误差演化</strong>(上两行是位置/姿态误差,第三行是物体位姿估计 vs 真值,最下是腕部力;虚线竖线是故障和恢复开始,背景色块是步骤):</p>
+<p><img alt="误差曲线" src="figs/demo_402_fig_errors.png" /></p>
+<p>读图要点:</p>
+<ul>
+<li>稳定跟踪阶段位置误差在 1–2 mm、姿态误差 &lt; 1°;接触推压阶段(折盖、推送)误差升到几毫米,这是接触受力的正常现象。</li>
+<li>约 50 s 的黑色虚线是 F1 触发,53.6 s 恢复开始;SETTLE 阶段(约 65–85 s)的误差尖峰是整平动作中的接触。</li>
+<li>第三行"估计 vs 真值"只作参考:商品被夹持或落入纸箱后,估计按设计冻结,误差会漂到几十毫米,<strong>不代表感知精度</strong>。感知精度应看步骤 1、2:稳定时估计误差在 1–2 mm,抖动帧会造成几毫米到几十毫米的尖峰,被门控挡掉后很快回落。</li>
+</ul>
+<p><strong>关键帧</strong>(每步切换处一帧,HUD 显示 <code>Current Step</code> 和 <code>Uncertainty Triggered</code>):</p>
+<p><img alt="关键帧" src="figs/demo_402_fig_keyframes.png" /></p>
+<p>视频:<code>out/demo_402/run.mp4</code>(F1+F2,有恢复,208.1 s)、<code>out/ablate_norec/run.mp4</code>(同种子无恢复)、<code>out/demo_clean_300/run.mp4</code>(无故障)。</p>
+<hr />
+<h2>8. 失败案例</h2>
+<p>我们故意找了极端故障导致任务最终失败的情形,分析原因。全部可以用 <code>main.py</code> 命令复现,视频和图在对应目录。</p>
+<h3>8.1 F1 超过重试上限(<code>out/fail_retry_cap</code>)</h3>
+<p><code>python main.py --seed 404 --f1 --f1-at 2 --f1-repeat 6 --out out/fail_retry_cap</code></p>
+<p>F1 被设成每次抓取都再触发一次(2.5–3.5 s 后)。步骤 2 的抓取连续 4 次在桌沿掉落(25.7、60.9、96.0、131.2 s);前 3 次恢复为 <code>table_restart</code>(回步骤 1),第 4 次超过 <code>MAX_REGRASP=3</code>,<code>TaskAbort</code>(144.3 s)。</p>
+<p><strong>原因</strong>:这个失败是设计内的——驱动持续故障时无限重试没有意义,三次之后停机。真实中应当报警,转人工检修夹爪供电。</p>
+<p><img alt="重试上限误差曲线" src="figs/fail_retry_cap_fig_errors.png" /></p>
+<h3>8.2 商品掉进井里(<code>out/fail_well</code>)</h3>
+<p><code>python main.py --seed 303 --f1 --f1-anywhere --out out/fail_well</code></p>
+<p>F1 在商品挂在桌沿外、悬在传送带井上方(33.3 s)时触发,商品掉进两个纸箱之间的井里,46.1 s 观察确认后 <code>TaskAbort: item lost in the well</code>。</p>
+<p><strong>原因</strong>:井底没有可供夹爪夹取的边。本工位不能恢复,这是物理布局决定的。正常的 F1 窗口排除了这个位置(见 §5.2),这里用 <code>--f1-anywhere</code> 强制打开。</p>
+<p><img alt="掉井关键帧" src="figs/fail_well_fig_keyframes.png" /></p>
+<h3>8.3 相机长时间掉线(<code>out/fail_blackout</code>)</h3>
+<p><code>python main.py --seed 402 --f2 --blackout 4 60 --out out/fail_blackout</code></p>
+<p>步骤 1 期间相机整段黑屏 4–60 s。4.9 s 进入 <code>WAIT_SENSOR</code> 暂停,25.0 s 超过 20 s 上限,<code>TaskAbort: camera down for more than 20 s</code>。对照:黑屏 4–7 s 的短故障(<code>--blackout 4 7</code>)能在 7.0 s 恢复并最终封箱成功,只多花约 2 s。</p>
+<p><strong>原因</strong>:没有相机,步骤 1 无法判断商品位置。我们选择安全停机而不是盲动。</p>
+<h3>8.4 残余的偶发失败(无故障批量里的 332)</h3>
+<p>种子 332(S):步骤 6 压住接缝时,一个大盖在力环振荡的瞬间弹起,封箱时大盖没合上。</p>
+<p>我们花了较多时间排查:增大压力(35 N)只是把失败搬到别的种子(332 修好,317 和 329 新出现失败,净值 38/40,不如 12 N 的 39/40);调导纳阻尼(1200 → 2000)修好了 329 和 406;我们还试过"弹起后返工重折",在封箱线位置以现有的步骤 5 扫掠几何,机械臂够不到,运动学上不可行,已放弃并回退。剩下的约 2.5% 属于对数值细节敏感的边界现象。</p>
+<h3>8.5 F2 持续损坏</h3>
+<p><code>--f2-persistent</code>(相机一直处在坏状态)时成功率是 5/10。失败原因是 SKU 无法确定(2 次)、找不到可行取件分支(2 次)、恢复后找不到物体(1 次)。这是预期的退化:传感器本身坏了,算法能做的是安全停机而不是硬来。</p>
+<hr />
+<h2>9. 局限与诚实说明</h2>
+<ol>
+<li><strong>样本量小</strong>。主实验只有 10 次,成功率 10/10 的 95% Wilson 区间下限约 72%;40 次留出批量 39/40 下限约 87%。消融的差距(例如 10/10 对 7/10)在统计上是弱的。</li>
+<li><strong>种子不是完全"干净"的留出集</strong>。300–339 起初是留出集,但后来为了排查 Step 6 的大盖弹起(阻尼、预压、NaN 修复)反复用过其中的几个种子(329、332、338、317);400–409 用于主实验和全部消融,早期也为修 401 用过。因此这些数字略偏乐观。</li>
+<li><strong>掉落类故障主要落在纸箱内</strong>,这类故障不致命(开环也能做完),所以"有恢复对无恢复"的差距比较温和(+20 个百分点)。如果故障更多地发生在桌面上,差距会更大。</li>
+<li><strong>仿真的纸箱和盖板</strong>是刚体加弹簧铰链,不是真正的柔性纸板,盖板的弹回行为是近似。</li>
+<li><strong>没有测试 Windows</strong>,Linux 只测了 aarch64 容器。</li>
+<li>步骤 6 的封箱判断依赖大盖上的 35 px 小标记,倾角估计约有 ±10° 分辨率(已知局限)。</li>
+</ol>
+<hr />
+<h2>10. 复现</h2>
+<pre><code class="language-bash">conda env create -f environment.yml          # 或 pip install -r requirements.txt (Python &gt;= 3.12)
+python main.py --seed 402 --f1 --f2           # 完整演示 → out/run_402/
+python main.py --seed 402 --f1 --f2 --no-recovery
+python main.py --seed 402 --f2 --blackout 4 7
+python -m experiments.run_batch --n 10 --start 400 --f1 --f2    # 10 次试验
+python -m experiments.run_batch --n 10 --start 400 --ablate noadm   # 消融:无力控制
+pytest tests                                  # 3 个测试(含真值隔离检查)
+</code></pre>
+<p>无显示器的 Linux:<code>MUJOCO_GL=osmesa PYOPENGL_PLATFORM=osmesa</code>,需要系统库 <code>libosmesa6 libegl1 libgl1</code>;已在 <code>python:3.13-slim</code> 容器里从零装依赖并完整跑通(<code>out/linux_headless_402/</code>:pytest 3/3,种子 402 的 F1+F2 演示封箱成功,sim 208.6 s,与 macOS 的 208.1 s 一致)。</p>
+<h2>11. 参考文献</h2>
+<ul>
+<li>Hang, Morgan &amp; Dollar, RA-L 2019(薄物体的预抓取滑动);Eppner et al. 2015(slide-to-edge 抓取)。</li>
+<li>Hou, Jia &amp; Mason, RSS 2020(平行夹爪的枢转与共享抓取)。</li>
+<li>机器人包裹 induction 与转运中扫码(厂商资料:PickOne、Kindred INDUCT)。</li>
+<li>MuJoCo Menagerie(<code>universal_robots_ur5e</code>、<code>robotiq_2f85</code>);mink(微分逆运动学)。</li>
+</ul></body></html>

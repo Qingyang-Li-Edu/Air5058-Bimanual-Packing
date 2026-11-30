@@ -1,0 +1,26 @@
+{
+ "seed": 402,
+ "finished": true,
+ "error": null,
+ "sealed_ok": true,
+ "carton_ok": true,
+ "sim_time": 207.7,
+ "recoveries": [
+  [
+   64.2,
+   "grip_fault",
+   "carton_settle"
+  ]
+ ],
+ "faults": [
+  [
+   49.6,
+   "F1_grip_loss"
+  ],
+  [
+   53.3,
+   "F1_end"
+  ]
+ ],
+ "f2_events": 101
+}

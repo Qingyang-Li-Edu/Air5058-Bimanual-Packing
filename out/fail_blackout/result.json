@@ -1,0 +1,16 @@
+{
+ "seed": 402,
+ "finished": false,
+ "error": "TaskAbort: camera down for more than 20 s",
+ "sealed_ok": false,
+ "carton_ok": false,
+ "sim_time": 25.0,
+ "recoveries": [],
+ "faults": [
+  [
+   4.0,
+   "F2_blackout_start"
+  ]
+ ],
+ "f2_events": 8
+}

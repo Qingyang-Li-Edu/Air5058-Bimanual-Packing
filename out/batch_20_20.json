@@ -1,0 +1,1838 @@
+[
+ {
+  "seed": 20,
+  "size": "M",
+  "sku_up": true,
+  "ballast": 0.63,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    -0.021,
+    -0.024,
+    0.034
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    -0.043,
+    -0.049
+   ]
+  },
+  "step4_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    -0.0,
+    0.0
+   ],
+   "s2_ready": [
+    -0.0,
+    0.0
+   ],
+   "s2_via": [
+    -0.0,
+    0.0
+   ],
+   "s2_prepinch": [
+    -0.0,
+    0.0
+   ],
+   "s2_atpinch": [
+    -0.0,
+    0.0
+   ],
+   "s2_closed": [
+    -0.0,
+    0.0
+   ]
+  },
+  "marks": {
+   "step1": 10.3,
+   "after1": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     0.0
+    ]
+   ],
+   "step2": 35.3,
+   "after2": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     0.0
+    ]
+   ],
+   "sku": 21,
+   "carton": "B",
+   "step3": 106.8,
+   "step4": 130.9
+  },
+  "wall_s": 161.1
+ },
+ {
+  "seed": 21,
+  "size": "S",
+  "sku_up": false,
+  "ballast": 0.99,
+  "finished": false,
+  "error": "MotionFailed: tilt-in path not trackable",
+  "carton_ok": true,
+  "step3_ok": false,
+  "info": {
+   "rel": [
+    0.213,
+    0.3,
+    0.536
+   ],
+   "flat": false,
+   "inside": false,
+   "below_rim": false,
+   "carton_shift": [
+    -0.0,
+    -0.0
+   ]
+  },
+  "step4_ok": false,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    0.0,
+    0.0
+   ],
+   "s2_ready": [
+    0.0,
+    0.0
+   ],
+   "s2_via": [
+    0.0,
+    0.0
+   ],
+   "s2_prepinch": [
+    0.0,
+    0.0
+   ],
+   "s2_atpinch": [
+    0.0,
+    0.0
+   ],
+   "s2_closed": [
+    0.0,
+    0.0
+   ]
+  },
+  "marks": {
+   "step1": 12.9,
+   "after1": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "step2": 38.1,
+   "after2": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "sku": 20,
+   "carton": "A"
+  },
+  "wall_s": 65.3
+ },
+ {
+  "seed": 22,
+  "size": "M",
+  "sku_up": true,
+  "ballast": 1.0,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    0.018,
+    -0.01,
+    0.034
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    0.011,
+    -0.028
+   ]
+  },
+  "step4_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    0.0,
+    -0.0
+   ],
+   "s2_ready": [
+    0.0,
+    -0.0
+   ],
+   "s2_via": [
+    0.0,
+    -0.0
+   ],
+   "s2_prepinch": [
+    0.0,
+    -0.0
+   ],
+   "s2_atpinch": [
+    0.0,
+    -0.0
+   ],
+   "s2_closed": [
+    0.0,
+    -0.0
+   ]
+  },
+  "marks": {
+   "step1": 9.8,
+   "after1": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     -0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     -0.0
+    ]
+   ],
+   "step2": 34.8,
+   "after2": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     -0.0
+    ]
+   ],
+   "sku": 21,
+   "carton": "B",
+   "step3": 83.0,
+   "step4": 107.1
+  },
+  "wall_s": 135.3
+ },
+ {
+  "seed": 23,
+  "size": "S",
+  "sku_up": false,
+  "ballast": 0.94,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": false,
+  "info": {
+   "rel": [
+    0.075,
+    -0.003,
+    0.079
+   ],
+   "flat": false,
+   "inside": true,
+   "below_rim": false,
+   "carton_shift": [
+    0.063,
+    -0.004
+   ]
+  },
+  "step4_ok": false,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    -0.0,
+    -0.0
+   ],
+   "s2_ready": [
+    -0.0,
+    -0.0
+   ],
+   "s2_via": [
+    -0.0,
+    -0.0
+   ],
+   "s2_prepinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_atpinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_closed": [
+    -0.0,
+    -0.0
+   ]
+  },
+  "marks": {
+   "step1": 14.6,
+   "after1": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "step2": 39.6,
+   "after2": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "sku": 20,
+   "carton": "A",
+   "step3": 89.5,
+   "step4": 113.6
+  },
+  "wall_s": 141.8
+ },
+ {
+  "seed": 24,
+  "size": "S",
+  "sku_up": false,
+  "ballast": 0.83,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": false,
+  "info": {
+   "rel": [
+    0.031,
+    0.01,
+    0.079
+   ],
+   "flat": false,
+   "inside": true,
+   "below_rim": false,
+   "carton_shift": [
+    0.014,
+    0.04
+   ]
+  },
+  "step4_ok": false,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    -0.0,
+    0.0
+   ],
+   "s2_ready": [
+    -0.0,
+    0.0
+   ],
+   "s2_via": [
+    -0.0,
+    0.0
+   ],
+   "s2_prepinch": [
+    -0.0,
+    0.0
+   ],
+   "s2_atpinch": [
+    -0.0,
+    0.0
+   ],
+   "s2_closed": [
+    -0.0,
+    0.0
+   ]
+  },
+  "marks": {
+   "step1": 11.4,
+   "after1": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     0.0
+    ]
+   ],
+   "step2": 36.4,
+   "after2": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     0.0
+    ]
+   ],
+   "sku": 20,
+   "carton": "A",
+   "step3": 90.3,
+   "step4": 114.4
+  },
+  "wall_s": 147.1
+ },
+ {
+  "seed": 25,
+  "size": "M",
+  "sku_up": false,
+  "ballast": 0.97,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    0.013,
+    0.006,
+    0.034
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    0.02,
+    -0.001
+   ]
+  },
+  "step4_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    0.0,
+    0.0
+   ],
+   "s2_ready": [
+    0.0,
+    0.0
+   ],
+   "s2_via": [
+    0.0,
+    0.0
+   ],
+   "s2_prepinch": [
+    0.0,
+    0.0
+   ],
+   "s2_atpinch": [
+    0.0,
+    0.0
+   ],
+   "s2_closed": [
+    0.0,
+    0.0
+   ]
+  },
+  "marks": {
+   "step1": 12.8,
+   "after1": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "step2": 37.8,
+   "after2": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "sku": 21,
+   "carton": "B",
+   "step3": 87.2,
+   "step4": 111.3
+  },
+  "wall_s": 139.9
+ },
+ {
+  "seed": 26,
+  "size": "M",
+  "sku_up": false,
+  "ballast": 0.82,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    0.019,
+    -0.027,
+    0.034
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    0.015,
+    -0.002
+   ]
+  },
+  "step4_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    0.0,
+    -0.0
+   ],
+   "s2_ready": [
+    0.0,
+    -0.0
+   ],
+   "s2_via": [
+    0.0,
+    -0.0
+   ],
+   "s2_prepinch": [
+    0.0,
+    -0.0
+   ],
+   "s2_atpinch": [
+    0.0,
+    -0.0
+   ],
+   "s2_closed": [
+    0.0,
+    -0.0
+   ]
+  },
+  "marks": {
+   "step1": 10.2,
+   "after1": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     -0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     -0.0
+    ]
+   ],
+   "step2": 35.2,
+   "after2": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     -0.0
+    ]
+   ],
+   "sku": 21,
+   "carton": "B",
+   "step3": 84.6,
+   "step4": 108.7
+  },
+  "wall_s": 139.0
+ },
+ {
+  "seed": 27,
+  "size": "S",
+  "sku_up": false,
+  "ballast": 0.92,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": false,
+  "info": {
+   "rel": [
+    -0.061,
+    -0.02,
+    0.079
+   ],
+   "flat": false,
+   "inside": true,
+   "below_rim": false,
+   "carton_shift": [
+    0.038,
+    0.04
+   ]
+  },
+  "step4_ok": false,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    0.0,
+    0.0
+   ],
+   "s2_ready": [
+    0.0,
+    0.0
+   ],
+   "s2_via": [
+    0.0,
+    0.0
+   ],
+   "s2_prepinch": [
+    0.0,
+    0.0
+   ],
+   "s2_atpinch": [
+    0.0,
+    0.0
+   ],
+   "s2_closed": [
+    0.0,
+    0.0
+   ]
+  },
+  "marks": {
+   "step1": 11.4,
+   "after1": [
+    [
+     -0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     -0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "step2": 36.4,
+   "after2": [
+    [
+     -0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "sku": 20,
+   "carton": "A",
+   "step3": 93.3,
+   "step4": 117.4
+  },
+  "wall_s": 148.7
+ },
+ {
+  "seed": 28,
+  "size": "M",
+  "sku_up": true,
+  "ballast": 0.73,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    -0.006,
+    -0.012,
+    0.034
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    -0.008,
+    -0.018
+   ]
+  },
+  "step4_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    -0.0,
+    -0.0
+   ],
+   "s2_ready": [
+    -0.0,
+    -0.0
+   ],
+   "s2_via": [
+    -0.0,
+    -0.0
+   ],
+   "s2_prepinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_atpinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_closed": [
+    -0.0,
+    -0.0
+   ]
+  },
+  "marks": {
+   "step1": 12.3,
+   "after1": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "step2": 37.6,
+   "after2": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "sku": 21,
+   "carton": "B",
+   "step3": 87.2,
+   "step4": 111.3
+  },
+  "wall_s": 142.3
+ },
+ {
+  "seed": 29,
+  "size": "M",
+  "sku_up": true,
+  "ballast": 0.61,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    -0.005,
+    0.001,
+    0.034
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    -0.016,
+    -0.067
+   ]
+  },
+  "step4_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    0.0,
+    0.0
+   ],
+   "s2_ready": [
+    0.0,
+    0.0
+   ],
+   "s2_via": [
+    0.0,
+    0.0
+   ],
+   "s2_prepinch": [
+    0.0,
+    0.0
+   ],
+   "s2_atpinch": [
+    0.0,
+    0.0
+   ],
+   "s2_closed": [
+    -0.0,
+    0.0
+   ]
+  },
+  "marks": {
+   "step1": 10.8,
+   "after1": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     0.0
+    ]
+   ],
+   "step2": 35.8,
+   "after2": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     0.0
+    ]
+   ],
+   "sku": 21,
+   "carton": "B",
+   "step3": 112.0,
+   "step4": 136.1
+  },
+  "wall_s": 164.7
+ },
+ {
+  "seed": 30,
+  "size": "S",
+  "sku_up": false,
+  "ballast": 0.95,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": false,
+  "info": {
+   "rel": [
+    -0.03,
+    0.004,
+    0.079
+   ],
+   "flat": false,
+   "inside": true,
+   "below_rim": false,
+   "carton_shift": [
+    0.008,
+    0.04
+   ]
+  },
+  "step4_ok": false,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    0.0,
+    0.0
+   ],
+   "s2_ready": [
+    0.0,
+    0.0
+   ],
+   "s2_via": [
+    0.0,
+    0.0
+   ],
+   "s2_prepinch": [
+    0.0,
+    0.0
+   ],
+   "s2_atpinch": [
+    0.0,
+    0.0
+   ],
+   "s2_closed": [
+    0.0,
+    0.0
+   ]
+  },
+  "marks": {
+   "step1": 11.6,
+   "after1": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     -0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "step2": 36.6,
+   "after2": [
+    [
+     -0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "sku": 20,
+   "carton": "A",
+   "step3": 86.4,
+   "step4": 110.5
+  },
+  "wall_s": 116.2
+ },
+ {
+  "seed": 31,
+  "size": "M",
+  "sku_up": false,
+  "ballast": 0.62,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    0.011,
+    -0.003,
+    0.034
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    0.018,
+    0.001
+   ]
+  },
+  "step4_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    -0.0,
+    0.0
+   ],
+   "s2_ready": [
+    -0.0,
+    0.0
+   ],
+   "s2_via": [
+    -0.0,
+    0.0
+   ],
+   "s2_prepinch": [
+    -0.0,
+    0.0
+   ],
+   "s2_atpinch": [
+    -0.0,
+    0.0
+   ],
+   "s2_closed": [
+    -0.0,
+    0.0
+   ]
+  },
+  "marks": {
+   "step1": 9.0,
+   "after1": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     0.0
+    ]
+   ],
+   "step2": 34.0,
+   "after2": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     0.0
+    ]
+   ],
+   "sku": 21,
+   "carton": "B",
+   "step3": 83.4,
+   "step4": 107.5
+  },
+  "wall_s": 118.7
+ },
+ {
+  "seed": 32,
+  "size": "M",
+  "sku_up": false,
+  "ballast": 0.99,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    0.016,
+    -0.007,
+    0.034
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    0.014,
+    -0.03
+   ]
+  },
+  "step4_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    0.0,
+    0.0
+   ],
+   "s2_ready": [
+    0.0,
+    0.0
+   ],
+   "s2_via": [
+    0.0,
+    0.0
+   ],
+   "s2_prepinch": [
+    0.0,
+    0.0
+   ],
+   "s2_atpinch": [
+    0.0,
+    0.0
+   ],
+   "s2_closed": [
+    0.0,
+    0.0
+   ]
+  },
+  "marks": {
+   "step1": 11.1,
+   "after1": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "step2": 36.1,
+   "after2": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "sku": 21,
+   "carton": "B",
+   "step3": 84.5,
+   "step4": 108.6
+  },
+  "wall_s": 124.4
+ },
+ {
+  "seed": 33,
+  "size": "M",
+  "sku_up": false,
+  "ballast": 0.74,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    0.018,
+    -0.005,
+    0.034
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    0.016,
+    0.0
+   ]
+  },
+  "step4_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    0.0,
+    0.0
+   ],
+   "s2_ready": [
+    0.0,
+    0.0
+   ],
+   "s2_via": [
+    0.0,
+    0.0
+   ],
+   "s2_prepinch": [
+    0.0,
+    0.0
+   ],
+   "s2_atpinch": [
+    0.0,
+    0.0
+   ],
+   "s2_closed": [
+    0.0,
+    0.0
+   ]
+  },
+  "marks": {
+   "step1": 11.0,
+   "after1": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "step2": 36.0,
+   "after2": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "sku": 21,
+   "carton": "B",
+   "step3": 85.4,
+   "step4": 109.5
+  },
+  "wall_s": 123.4
+ },
+ {
+  "seed": 34,
+  "size": "S",
+  "sku_up": true,
+  "ballast": 0.92,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": false,
+  "info": {
+   "rel": [
+    0.027,
+    0.004,
+    0.079
+   ],
+   "flat": false,
+   "inside": true,
+   "below_rim": false,
+   "carton_shift": [
+    0.004,
+    -0.0
+   ]
+  },
+  "step4_ok": false,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    0.0,
+    -0.0
+   ],
+   "s2_ready": [
+    0.0,
+    -0.0
+   ],
+   "s2_via": [
+    0.0,
+    -0.0
+   ],
+   "s2_prepinch": [
+    0.0,
+    -0.0
+   ],
+   "s2_atpinch": [
+    0.0,
+    -0.0
+   ],
+   "s2_closed": [
+    0.0,
+    -0.0
+   ]
+  },
+  "marks": {
+   "step1": 13.4,
+   "after1": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     -0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     -0.0
+    ]
+   ],
+   "step2": 38.4,
+   "after2": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     -0.0
+    ]
+   ],
+   "sku": 20,
+   "carton": "A",
+   "step3": 88.0,
+   "step4": 112.1
+  },
+  "wall_s": 124.4
+ },
+ {
+  "seed": 35,
+  "size": "S",
+  "sku_up": true,
+  "ballast": 0.6,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": false,
+  "info": {
+   "rel": [
+    0.02,
+    0.004,
+    0.079
+   ],
+   "flat": false,
+   "inside": true,
+   "below_rim": false,
+   "carton_shift": [
+    0.004,
+    0.0
+   ]
+  },
+  "step4_ok": false,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    0.0,
+    -0.0
+   ],
+   "s2_ready": [
+    0.0,
+    -0.0
+   ],
+   "s2_via": [
+    0.0,
+    -0.0
+   ],
+   "s2_prepinch": [
+    0.0,
+    -0.0
+   ],
+   "s2_atpinch": [
+    0.0,
+    -0.0
+   ],
+   "s2_closed": [
+    0.0,
+    -0.0
+   ]
+  },
+  "marks": {
+   "step1": 11.2,
+   "after1": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     -0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     -0.0
+    ]
+   ],
+   "step2": 36.2,
+   "after2": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     -0.0
+    ]
+   ],
+   "sku": 20,
+   "carton": "A",
+   "step3": 85.8,
+   "step4": 109.9
+  },
+  "wall_s": 122.2
+ },
+ {
+  "seed": 36,
+  "size": "S",
+  "sku_up": false,
+  "ballast": 0.8,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": false,
+  "info": {
+   "rel": [
+    0.024,
+    -0.013,
+    0.079
+   ],
+   "flat": false,
+   "inside": true,
+   "below_rim": false,
+   "carton_shift": [
+    0.004,
+    -0.001
+   ]
+  },
+  "step4_ok": false,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    0.0,
+    0.0
+   ],
+   "s2_ready": [
+    0.0,
+    0.0
+   ],
+   "s2_via": [
+    0.0,
+    0.0
+   ],
+   "s2_prepinch": [
+    0.0,
+    0.0
+   ],
+   "s2_atpinch": [
+    0.0,
+    0.0
+   ],
+   "s2_closed": [
+    0.0,
+    0.0
+   ]
+  },
+  "marks": {
+   "step1": 11.1,
+   "after1": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "step2": 36.1,
+   "after2": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "sku": 20,
+   "carton": "A",
+   "step3": 86.4,
+   "step4": 110.5
+  },
+  "wall_s": 120.0
+ },
+ {
+  "seed": 37,
+  "size": "S",
+  "sku_up": true,
+  "ballast": 0.78,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": false,
+  "info": {
+   "rel": [
+    -0.022,
+    0.004,
+    0.079
+   ],
+   "flat": false,
+   "inside": true,
+   "below_rim": false,
+   "carton_shift": [
+    0.009,
+    0.039
+   ]
+  },
+  "step4_ok": false,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    0.0,
+    -0.0
+   ],
+   "s2_ready": [
+    0.0,
+    -0.0
+   ],
+   "s2_via": [
+    0.0,
+    -0.0
+   ],
+   "s2_prepinch": [
+    0.0,
+    -0.0
+   ],
+   "s2_atpinch": [
+    0.0,
+    -0.0
+   ],
+   "s2_closed": [
+    0.0,
+    -0.0
+   ]
+  },
+  "marks": {
+   "step1": 11.9,
+   "after1": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     -0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     -0.0
+    ]
+   ],
+   "step2": 36.9,
+   "after2": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     -0.0
+    ]
+   ],
+   "sku": 20,
+   "carton": "A",
+   "step3": 89.4,
+   "step4": 113.5
+  },
+  "wall_s": 119.4
+ },
+ {
+  "seed": 38,
+  "size": "S",
+  "sku_up": false,
+  "ballast": 0.62,
+  "finished": false,
+  "error": "MotionFailed: tilt-in path not trackable",
+  "carton_ok": true,
+  "step3_ok": false,
+  "info": {
+   "rel": [
+    0.16,
+    0.304,
+    0.52
+   ],
+   "flat": false,
+   "inside": false,
+   "below_rim": false,
+   "carton_shift": [
+    -0.0,
+    -0.0
+   ]
+  },
+  "step4_ok": false,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    0.0,
+    0.0
+   ],
+   "s2_ready": [
+    0.0,
+    0.0
+   ],
+   "s2_via": [
+    0.0,
+    0.0
+   ],
+   "s2_prepinch": [
+    0.0,
+    0.0
+   ],
+   "s2_atpinch": [
+    0.0,
+    0.0
+   ],
+   "s2_closed": [
+    0.0,
+    0.0
+   ]
+  },
+  "marks": {
+   "step1": 10.2,
+   "after1": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "step2": 35.2,
+   "after2": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "sku": 20,
+   "carton": "A"
+  },
+  "wall_s": 54.7
+ },
+ {
+  "seed": 39,
+  "size": "M",
+  "sku_up": false,
+  "ballast": 0.92,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    0.006,
+    0.0,
+    0.034
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    0.021,
+    0.001
+   ]
+  },
+  "step4_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    0.0,
+    0.0
+   ],
+   "s2_ready": [
+    -0.0,
+    0.0
+   ],
+   "s2_via": [
+    -0.0,
+    0.0
+   ],
+   "s2_prepinch": [
+    -0.0,
+    0.0
+   ],
+   "s2_atpinch": [
+    -0.0,
+    0.0
+   ],
+   "s2_closed": [
+    -0.0,
+    0.0
+   ]
+  },
+  "marks": {
+   "step1": 11.3,
+   "after1": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     0.0
+    ]
+   ],
+   "step2": 36.3,
+   "after2": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     0.0
+    ]
+   ],
+   "sku": 21,
+   "carton": "B",
+   "step3": 85.7,
+   "step4": 109.8
+  },
+  "wall_s": 106.0
+ }
+]

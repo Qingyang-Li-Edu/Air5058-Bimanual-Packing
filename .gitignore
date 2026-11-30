@@ -1,0 +1,10 @@
+.DS_Store
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.venv/
+.claude/
+MUJOCO_LOG.TXT
+# duplicate of report/AIR5058_demo_video.mp4
+out/final_video.mp4

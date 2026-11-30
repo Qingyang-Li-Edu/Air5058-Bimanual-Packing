@@ -1,0 +1,578 @@
+{
+ "events": [
+  [
+   6.74,
+   "press contact",
+   {
+    "z": "[0.072, 0.072]",
+    "attempt": 0
+   }
+  ],
+  [
+   13.22,
+   "finger slipped off the item -> re-press",
+   {
+    "attempt": 1,
+    "lost": "{'left': 0.4, 'right': 0.0}"
+   }
+  ],
+  [
+   19.16,
+   "press contact",
+   {
+    "z": "[0.072, 0.072]",
+    "attempt": 1
+   }
+  ],
+  [
+   19.3,
+   "slide done",
+   {
+    "overhang": 0.035,
+    "yaw_deg": 0.1,
+    "y": -0.001
+   }
+  ],
+  [
+   22.8,
+   "plan_pick tilt inputs",
+   {
+    "T0L": "[0.276, 0.089, 0.228]",
+    "item_y": -0.001,
+    "carton_est": "[0.15, -0.273, 0.0]",
+    "item_half": "[0.075, 0.115, 0.028]",
+    "size": "S"
+   }
+  ],
+  [
+   22.8,
+   "pick plan",
+   {
+    "candidates": 4,
+    "best_score": 0.914
+   }
+  ],
+  [
+   22.8,
+   "approach clearance",
+   {
+    "clearance_mm": 79.2,
+    "score": 0.914
+   }
+  ],
+  [
+   30.8,
+   "pre-pinch err (m,deg)",
+   {
+    "left": "(0.002, 0.555)",
+    "right": "(0.003, 0.554)"
+   }
+  ],
+  [
+   32.5,
+   "at-pinch err (m,deg)",
+   {
+    "left": "(0.001, 0.638)",
+    "right": "(0.001, 0.638)",
+    "tcp": "{'left': [0.274, 0.09, 0.027], 'right': [0.273, -0.09, 0.027]}",
+    "tgt": "{'left': [0.274, 0.089, 0.028], 'right': [0.274, -0.091, 0.028]}"
+   }
+  ],
+  [
+   33.7,
+   "pinched",
+   {
+    "gap_mm": "{'left': 50.4, 'right': 50.4}"
+   }
+  ],
+  [
+   45.5,
+   "item hanging",
+   {
+    "gap_mm": "{'left': 50.2, 'right': 50.3}"
+   }
+  ],
+  [
+   45.5,
+   "SKU resolved",
+   {
+    "sku": 20,
+    "votes": "[20, 20, 20, 20, 20]"
+   }
+  ],
+  [
+   45.5,
+   "hang q planned vs actual",
+   {
+    "planned": "{'left': [-0.57, -1.52, 1.27, -1.32, -1.57, -2.14], 'right': [0.05, -1.52, 1.27, -1.32, -1.57, -1.52]}",
+    "actual": "{'left': [-0.57, -1.52, 1.27, -1.33, -1.58, -2.14], 'right': [0.06, -1.52, 1.27, -1.32, -1.58, -1.51]}"
+   }
+  ],
+  [
+   45.5,
+   "plan_tilt inputs",
+   {
+    "T0L": "[0.275, 0.09, 0.227]",
+    "item_y": -0.001,
+    "carton_est": "[0.15, -0.273, 0.0]",
+    "item_half": "[0.075, 0.115, 0.028]",
+    "size": "S"
+   }
+  ],
+  [
+   45.5,
+   "tilt try",
+   {
+    "phi": 40.0,
+    "xe": 0.0,
+    "ze": 0.0,
+    "err_mm": 72.0,
+    "mg": 29.6
+   }
+  ],
+  [
+   45.5,
+   "tilt try",
+   {
+    "phi": 35.0,
+    "xe": 0.0,
+    "ze": 0.0,
+    "err_mm": 44.8,
+    "mg": 29.6
+   }
+  ],
+  [
+   45.5,
+   "tilt try",
+   {
+    "phi": 30.0,
+    "xe": 0.0,
+    "ze": 0.0,
+    "err_mm": 32.5,
+    "mg": 29.6
+   }
+  ],
+  [
+   45.5,
+   "tilt try",
+   {
+    "phi": 25.0,
+    "xe": 0.0,
+    "ze": 0.0,
+    "err_mm": 32.5,
+    "mg": 29.6
+   }
+  ],
+  [
+   45.5,
+   "tilt try",
+   {
+    "phi": 40.0,
+    "xe": 0.01,
+    "ze": 0.0,
+    "err_mm": 78.9,
+    "mg": 30.8
+   }
+  ],
+  [
+   45.5,
+   "tilt try",
+   {
+    "phi": 35.0,
+    "xe": 0.01,
+    "ze": 0.0,
+    "err_mm": 51.8,
+    "mg": 30.8
+   }
+  ],
+  [
+   45.5,
+   "tilt try",
+   {
+    "phi": 30.0,
+    "xe": 0.01,
+    "ze": 0.0,
+    "err_mm": 26.3,
+    "mg": 30.8
+   }
+  ],
+  [
+   45.5,
+   "tilt try",
+   {
+    "phi": 25.0,
+    "xe": 0.01,
+    "ze": 0.0,
+    "err_mm": 26.3,
+    "mg": 30.8
+   }
+  ],
+  [
+   45.5,
+   "tilt try",
+   {
+    "phi": 40.0,
+    "xe": 0.02,
+    "ze": 0.0,
+    "err_mm": 85.9,
+    "mg": 32.2
+   }
+  ],
+  [
+   45.5,
+   "tilt try",
+   {
+    "phi": 35.0,
+    "xe": 0.02,
+    "ze": 0.0,
+    "err_mm": 59.0,
+    "mg": 32.2
+   }
+  ],
+  [
+   45.5,
+   "tilt try",
+   {
+    "phi": 30.0,
+    "xe": 0.02,
+    "ze": 0.0,
+    "err_mm": 32.1,
+    "mg": 32.2
+   }
+  ],
+  [
+   45.5,
+   "tilt try",
+   {
+    "phi": 25.0,
+    "xe": 0.02,
+    "ze": 0.0,
+    "err_mm": 20.0,
+    "mg": 32.2
+   }
+  ],
+  [
+   45.5,
+   "tilt plan",
+   {
+    "phi": 25.0,
+    "x_extra": 0.02,
+    "z_extra": 0.0,
+    "err_mm": 20.0
+   }
+  ],
+  [
+   74.32,
+   "tilted",
+   {
+    "phi_deg": 25.0
+   }
+  ],
+  [
+   74.88,
+   "touch-down",
+   {
+    "dz_mm": 8.4
+   }
+  ],
+  [
+   75.88,
+   "released",
+   {}
+  ],
+  [
+   82.2,
+   "follow-through done",
+   {}
+  ],
+  [
+   88.7,
+   "item seen flat",
+   {
+    "tries": 0
+   }
+  ],
+  [
+   115.42,
+   "item settled",
+   {}
+  ],
+  [
+   118.22,
+   "pad detected",
+   {
+    "x": 0.449,
+    "y": -0.394,
+    "yaw_deg": 0.0
+   }
+  ],
+  [
+   126.22,
+   "pad gripped",
+   {
+    "gap_mm": 63.2
+   }
+  ],
+  [
+   139.52,
+   "pad placed",
+   {}
+  ],
+  [
+   144.82,
+   "carton estimate",
+   {
+    "xy": "[0.152, -0.276]",
+    "yaw_deg": 0.0
+   }
+  ],
+  [
+   163.04,
+   "flap sweep",
+   {
+    "arms": "['left', 'right']",
+    "done": 1.0,
+    "f_max": 33.5,
+    "offset_mm": "{'left': 20.6, 'right': 21.2}"
+   }
+  ],
+  [
+   164.74,
+   "minor flaps folded",
+   {}
+  ],
+  [
+   164.74,
+   "major assignment: no joint start",
+   {
+    "near": "left",
+    "along": "(0.06, -0.06)",
+    "single_arm_ok": "{'left': True, 'right': True}"
+   }
+  ],
+  [
+   164.74,
+   "major assignment: no joint start",
+   {
+    "near": "left",
+    "along": "(0.09, -0.09)",
+    "single_arm_ok": "{'left': True, 'right': True}"
+   }
+  ],
+  [
+   164.74,
+   "major assignment: no joint start",
+   {
+    "near": "left",
+    "along": "(0.1, -0.04)",
+    "single_arm_ok": "{'left': True, 'right': True}"
+   }
+  ],
+  [
+   164.74,
+   "major assignment: no joint start",
+   {
+    "near": "left",
+    "along": "(0.04, -0.1)",
+    "single_arm_ok": "{'left': True, 'right': True}"
+   }
+  ],
+  [
+   164.74,
+   "major assignment try",
+   {
+    "near": "right",
+    "along": "(0.06, -0.06)",
+    "err_mm": 9.9,
+    "margin": 25.0
+   }
+  ],
+  [
+   164.74,
+   "major assignment try",
+   {
+    "near": "right",
+    "along": "(0.09, -0.09)",
+    "err_mm": 0.3,
+    "margin": 26.0
+   }
+  ],
+  [
+   181.7,
+   "flap sweep",
+   {
+    "arms": "['right', 'left']",
+    "done": 1.0,
+    "f_max": 236.3,
+    "offset_mm": "{'right': 22.1, 'left': 19.4}"
+   }
+  ],
+  [
+   181.7,
+   "major flaps folded, holder on the seam",
+   {
+    "holder": "right"
+   }
+  ],
+  [
+   189.88,
+   "push",
+   {
+    "d": -0.0,
+    "fz": 4.8,
+    "zoff_mm": 0.1,
+    "err_mm": "{'right': 0.5, 'left': 2.3}",
+    "holder": "[0.153, -0.368, -0.221]"
+   }
+  ],
+  [
+   190.88,
+   "push",
+   {
+    "d": -0.003,
+    "fz": 4.7,
+    "zoff_mm": 0.7,
+    "err_mm": "{'right': 0.8, 'left': 2.1}",
+    "holder": "[0.153, -0.371, -0.221]"
+   }
+  ],
+  [
+   191.88,
+   "push",
+   {
+    "d": -0.01,
+    "fz": 33.3,
+    "zoff_mm": 0.5,
+    "err_mm": "{'right': 0.7, 'left': 1.4}",
+    "holder": "[0.153, -0.376, -0.222]"
+   }
+  ],
+  [
+   192.88,
+   "push",
+   {
+    "d": -0.02,
+    "fz": 5.1,
+    "zoff_mm": 1.1,
+    "err_mm": "{'right': 1.9, 'left': 3.7}",
+    "holder": "[0.154, -0.386, -0.219]"
+   }
+  ],
+  [
+   193.88,
+   "push",
+   {
+    "d": -0.032,
+    "fz": 23.3,
+    "zoff_mm": 1.2,
+    "err_mm": "{'right': 2.3, 'left': 1.4}",
+    "holder": "[0.154, -0.398, -0.221]"
+   }
+  ],
+  [
+   194.88,
+   "push",
+   {
+    "d": -0.047,
+    "fz": 4.8,
+    "zoff_mm": 0.1,
+    "err_mm": "{'right': 0.8, 'left': 2.5}",
+    "holder": "[0.153, -0.413, -0.221]"
+   }
+  ],
+  [
+   195.88,
+   "push",
+   {
+    "d": -0.061,
+    "fz": 1.2,
+    "zoff_mm": 0.3,
+    "err_mm": "{'right': 1.6, 'left': 1.7}",
+    "holder": "[0.153, -0.427, -0.221]"
+   }
+  ],
+  [
+   196.88,
+   "push",
+   {
+    "d": -0.074,
+    "fz": 4.1,
+    "zoff_mm": 1.2,
+    "err_mm": "{'right': 1.6, 'left': 1.9}",
+    "holder": "[0.153, -0.44, -0.221]"
+   }
+  ],
+  [
+   197.88,
+   "push",
+   {
+    "d": -0.084,
+    "fz": 10.0,
+    "zoff_mm": 0.1,
+    "err_mm": "{'right': 0.2, 'left': 2.6}",
+    "holder": "[0.153, -0.451, -0.221]"
+   }
+  ],
+  [
+   198.88,
+   "push",
+   {
+    "d": -0.09,
+    "fz": 7.5,
+    "zoff_mm": 0.7,
+    "err_mm": "{'right': 0.8, 'left': 1.7}",
+    "holder": "[0.153, -0.458, -0.22]"
+   }
+  ],
+  [
+   199.88,
+   "push",
+   {
+    "d": -0.093,
+    "fz": 11.2,
+    "zoff_mm": 0.7,
+    "err_mm": "{'right': 0.8, 'left': 1.1}",
+    "holder": "[0.154, -0.46, -0.221]"
+   }
+  ],
+  [
+   200.88,
+   "push",
+   {
+    "d": -0.094,
+    "fz": 28.8,
+    "zoff_mm": 0.2,
+    "err_mm": "{'right': 0.2, 'left': 0.8}",
+    "holder": "[0.153, -0.461, -0.222]"
+   }
+  ],
+  [
+   200.9,
+   "push done",
+   {
+    "travel": -0.094,
+    "hold_force_mean": 12.0,
+    "hold_force_min": -0.5
+   }
+  ],
+  [
+   209.6,
+   "sealed carton check",
+   {
+    "tilt_deg": "{40: 0.2, 41: 5.1}",
+    "y": -0.377,
+    "in_lane": true,
+    "closed": true
+   }
+  ]
+ ],
+ "faults": [],
+ "episode": {
+  "size": "S",
+  "pos": "[0.4559927090479228, -0.01442553367248518, 0.0275]",
+  "yaw": -0.10397201049385128,
+  "sku_up": false,
+  "ballast_mass": 0.9324962030044139,
+  "ballast_frac": -0.013311586401930019
+ }
+}

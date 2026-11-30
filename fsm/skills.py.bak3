@@ -1,0 +1,594 @@
+"""Skills for Steps 1-6. Generators driven with `yield from`; they use only ctx (SensorPacket-derived)."""
+import numpy as np
+import mink
+from control.ik import pose, SIDES
+from control.motion import movej, move_to, movel, wait, follow_path, MotionFailed
+from control.trajectory import minjerk
+
+Z = np.array([0.0, 0.0, 1.0])
+X = np.array([1.0, 0.0, 0.0])
+OVERHANG = 0.04          # target overhang of the near long edge past the table edge (m)
+PRESS_Y = 0.09           # press / pinch lateral offsets from the item centre line (wrist spacing >= 0.18)
+PINCH_Y = 0.09
+F_PRESS = 15.0           # N per finger during the top-press drag
+LIFT_H = 0.20            # lift before re-orienting (item hangs 2*hx below the grippers)
+
+
+def rot_z(yaw):
+    c, s = np.cos(yaw), np.sin(yaw)
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
+
+
+def _full_from(ctx, qarms):
+    full = ctx.ac.q_full.copy()
+    for s_, q in qarms.items():
+        for a, v in zip(ctx.ac.qadr[s_], q):
+            full[a] = v
+    return full
+
+
+def ready(ctx, T=2.0):
+    from sim.scene_builder import HOME_Q
+    yield from movej(ctx, {s: HOME_Q for s in SIDES}, T)
+
+
+# ------------------------------------------------------------------ Step 1
+def slide_to_edge(ctx):
+    """Bimanual top-press drag until the near long edge overhangs the table edge by ~4 cm."""
+    ctx.step_name = "STEP1_SLIDE_TO_EDGE"
+    est = ctx.est
+    for s in SIDES:
+        ctx.ac.grip(s, 255)                     # closed fingertips as pressing tools
+    it = est.item
+    hx, hy = it.half[0], it.half[1]
+    pts = {s: it.pos + np.array([0.0, sg * PRESS_Y, 0]) for s, sg in (("left", 1), ("right", -1))}   # world-y spacing keeps the wrists apart
+    above = {s: pose([pts[s][0], pts[s][1], 0.13], -Z, X) for s in SIDES}
+    yield from move_to(ctx, above, T=3.0)
+    zc = {s: 0.13 for s in SIDES}
+    D = 2500.0                                  # N s/m admittance: ~18 kN/m contact stiffness
+    state = "descend"
+    xy = {s: pts[s][:2].copy() for s in SIDES}
+    while True:
+        it = est.item
+        near_x = it.pos[0] - (hx * np.cos(it.yaw) + hy * abs(np.sin(it.yaw)))
+        e_over = near_x - (ctx.edge_x - OVERHANG)
+        yaw_err = it.yaw
+        for s in SIDES:
+            fz = ctx.ac.env_force(s)[2]
+            if state == "descend":
+                zc[s] -= 0.0008
+            else:
+                zc[s] += -(F_PRESS - fz) * ctx.dt / D
+        if state == "descend" and all(ctx.ac.env_force(s)[2] > 4.0 for s in SIDES):
+            state = "drag"
+            ctx.log("press contact", z=[round(v, 3) for v in zc.values()])
+        if state == "drag":
+            v = float(np.clip(1.5 * e_over, 0.015, 0.035))
+            dv = float(np.clip(-0.3 * yaw_err, -min(v, 0.012), min(v, 0.012)))                # differential drag corrects yaw
+            xy["left"][0] -= (v + dv) * ctx.dt
+            xy["right"][0] -= (v - dv) * ctx.dt
+            if (e_over < 0.005 and abs(yaw_err) < np.radians(3.0)) or e_over < -0.012:
+                break
+        ctx.ac.track({s: pose([xy[s][0], xy[s][1], zc[s]], -Z, X) for s in SIDES})
+        yield
+    ctx.log("slide done", overhang=round(float(ctx.edge_x - near_x), 3), yaw_deg=round(float(np.degrees(it.yaw)), 1))
+    for s in SIDES:
+        ctx.ac.grip(s, 0)
+    up = {s: pose([xy[s][0], xy[s][1], 0.12], -Z, X) for s in SIDES}
+    yield from movel(ctx, up, T=1.0)
+
+
+# ------------------------------------------------------------------ Step 2
+def pinch_poses(ctx, it, back=0.0):
+    """TCP poses for the horizontal edge pinch at y=+-PINCH_Y along the near long edge."""
+    hx = it.half[0]
+    R = rot_z(it.yaw)
+    ex = R @ X
+    out = {}
+    for s, sg in (("left", 1), ("right", -1)):
+        p = it.pos + R @ np.array([-hx + 0.015, sg * PINCH_Y, 0.0])
+        p[2] = it.half[2]
+        out[s] = pose(p - ex * back, ex, Z)
+    return out
+
+
+def hang_pose_fn(T0):
+    """pose_fn(a), a in [0,1]: first lift straight up by LIFT_H, then pitch the tool 90 deg about the TCP
+    (approach +x -> -z) so the item hangs vertically below the pinch."""
+    def fn(a):
+        la = min(a / 0.4, 1.0)
+        ra = max((a - 0.4) / 0.6, 0.0)
+        Rm = mink.SO3.from_y_radians(np.radians(90.0) * minjerk(ra))
+        out = {}
+        for s in T0:
+            p = T0[s].translation() + np.array([0, 0, LIFT_H * minjerk(la)])
+            out[s] = mink.SE3.from_rotation_and_translation(Rm @ T0[s].rotation(), p)
+        return out
+    return fn
+
+
+def _via_for(ctx, qpin, pin):
+    """Joint solution of the via pose (above/behind the pinch) on the same IK branch as qpin."""
+    for dx, dz in ((0.08, 0.30), (0.08, 0.22), (0.08, 0.14), (0.06, 0.10), (0.04, 0.08), (0.03, 0.06)):
+        def via_fn(a, dx=dx, dz=dz):
+            return {s: mink.SE3.from_rotation_and_translation(
+                T.rotation(), T.translation() + np.array([-dx, 0, dz]) * minjerk(a)) for s, T in pin.items()}
+        qv = ctx.ac.follow(qpin, via_fn, n=60)
+        if qv is not None:
+            return qv
+    return None
+
+
+def tilt_grid(ctx):
+    it = ctx.est.item
+    tip = np.degrees(np.arctan2(it.half[2], it.half[0]))             # tipping angle of the slab on its edge
+    phis = [30.0, 25.0]
+    return [(p_, xe, ze) for ze in (0.0, 0.03, 0.05) for xe in (0.0, 0.02, 0.04) for p_ in phis]
+
+
+def _tilt_reachable(ctx, q_hang, hang_T, carton):
+    """Can the held item be carried into `carton` from this hang configuration? (offline rollout, small grid)"""
+    ctx.ac.ik.set_target_carton(carton)
+    try:
+        for phi, xe, ze in tilt_grid(ctx):
+            err, mg = ctx.ac.rollout(q_hang, tilt_path(ctx, carton, hang_T, phi, xe, ze), n=140)
+            if err < 0.02 and mg > 12:
+                return True
+    finally:
+        ctx.ac.ik.set_target_carton(None)
+    return False
+
+
+def plan_pick(ctx):
+    """Choose the IK branch whose lift + re-orientation is trackable, whose joint-space approach from the ready
+    pose stays clear of the cartons, AND from which the item can later be carried into its carton (the carton
+    follows from the footprint class). Returns (qpin, qvia)."""
+    it = ctx.est.item
+    pin = pinch_poses(ctx, it)
+    cands = ctx.ac.candidates(pin, n_random=60, iters=300)
+    fn = hang_pose_fn(pin)
+    carton = {v["size"]: k for k, v in ctx.cfg["cartons"].items() if isinstance(v, dict) and "size" in v}.get(it.size)
+    hang_T = fn(1.0)
+    ctx.log('plan_pick tilt inputs', T0L=hang_T['left'].translation().round(3).tolist(), item_y=round(float(it.pos[1]), 3), carton_est=np.round(ctx.est.carton_pose(carton), 3).tolist() if carton else None, item_half=np.round(it.half, 3).tolist(), size=it.size)
+    scored = []
+    for q in cands:
+        fin = {}
+        err, mg = ctx.ac.rollout(q, fn, n=80, _final=fin)
+        scored.append((err * 100 + max(0.0, 25 - mg) * 0.1, q, fin))
+    scored.sort(key=lambda t: t[0])
+    ctx.log("pick plan", candidates=len(cands), best_score=round(float(scored[0][0]), 3) if scored else None)
+    for sc, q, fin in scored:
+        if sc > 5:
+            break
+        ctx.planned_hang_q = fin
+        if carton is not None and not _tilt_reachable(ctx, fin, hang_T, carton):
+            ctx.log("branch rejected: carton not reachable from this hang", score=round(float(sc), 3))
+            continue
+        qv = _via_for(ctx, q, pin)
+        if qv is None:
+            continue
+        clr = ctx.ac.path_clearance(qv)
+        ctx.log("approach clearance", clearance_mm=round(float(clr) * 1000, 1), score=round(float(sc), 3))
+        if clr > 0.010:
+            return q, qv
+    raise MotionFailed("no trackable and collision-free pick branch")
+
+
+def edge_pinch(ctx):
+    ctx.step_name = "STEP2_EDGE_PINCH"
+    est = ctx.est
+    it = est.item
+    for s in SIDES:
+        ctx.ac.grip(s, 0)
+    ctx.mark('s2_start')
+    yield from ready(ctx, 2.0)
+    ctx.mark('s2_ready')
+    qpin, qvia = plan_pick(ctx)
+    yield from movej(ctx, qvia, 3.5)
+    ctx.mark('s2_via')
+    ctx.ac.ik.set_target_carton("AB")             # tracking moves near the cartons: keep every arm geom out of them
+    yield from movel(ctx, pinch_poses(ctx, est.item, back=0.03), T=4.0, vmax=0.12)
+    ctx.mark('s2_prepinch')
+    tg = pinch_poses(ctx, est.item, back=0.03)
+    ctx.log("pre-pinch err (m,deg)", **{s: tuple(round(float(v), 3) for v in ctx.ac.ik.err_sym(s, tg[s])) for s in SIDES})
+    yield from movel(ctx, pinch_poses(ctx, est.item, back=0.0), T=1.5)
+    ctx.mark('s2_atpinch')
+    tg = pinch_poses(ctx, est.item, back=0.0)
+    ctx.log("at-pinch err (m,deg)", **{s: tuple(round(float(v), 3) for v in ctx.ac.ik.err_sym(s, tg[s])) for s in SIDES}, tcp={s: ctx.ac.tcp(s).translation().round(3).tolist() for s in SIDES}, tgt={s: tg[s].translation().round(3).tolist() for s in SIDES})
+    for s in SIDES:
+        ctx.ac.grip(s, 255)
+    yield from wait(ctx, 1.2)
+    ctx.mark('s2_closed')
+    gaps = {s: est.gripper_gap(ctx.pkt.grip[s]) for s in SIDES}
+    ctx.log("pinched", gap_mm={s: round(float(g) * 1000, 1) for s, g in gaps.items()})
+    return gaps
+
+
+def pivot_pick(ctx, T_lift=4.0, T_rot=7.0):
+    """Lift the pinched item, then pitch the tool to vertical: item hangs below the grippers."""
+    ctx.step_name = "STEP2_PICK_AND_HANG"
+    T0 = {s: ctx.ac.tcp(s) for s in SIDES}
+    fn = hang_pose_fn(T0)
+    yield from follow_path(ctx, fn, T=T_lift + T_rot, max_time=3 * (T_lift + T_rot))
+    ctx.ac.ik.set_target_carton(None)
+    yield from wait(ctx, 0.5)
+    ctx.log("item hanging", gap_mm={s: round(float(ctx.est.gripper_gap(ctx.pkt.grip[s])) * 1000, 1) for s in SIDES})
+
+
+# ------------------------------------------------------------------ SKU scan + Step 3
+def carton_geom(cfg, name):
+    cc = cfg["cartons"][name]
+    hx, hy, hz = cfg["items"][cc["size"]]["half"]
+    cl = cfg["cartons"]["clearance"]
+    t = 0.004
+    return dict(center=np.array(cc["center"]), ix=2 * hx + cl, iy=2 * hy + cl, depth=2 * hz + 0.042,
+                floor=cfg["conveyor"]["z"] + cc.get("riser", 0.0) + 0.002 + t, side=1 if cc["center"][1] > 0 else -1, size=cc["size"])
+
+
+def scan_sku(ctx, timeout=6.0):
+    """Hold the item hanging in front of the presentation scanner and vote on the SKU id."""
+    ctx.step_name = "STEP2_SKU_SCAN"
+    est = ctx.est
+    t0 = ctx.t
+    while ctx.t - t0 < timeout:
+        sku, resolved = est.sku_decision()
+        if resolved:
+            ctx.log("SKU resolved", sku=sku, votes=list(est.votes))
+            return sku
+        yield
+    sku, resolved = est.sku_decision()
+    ctx.log("SKU unresolved", sku=sku, votes=list(est.votes), mismatch=est.mismatch)
+    return None
+
+
+def _rot_about(T, pivot, theta):
+    """Rotate pose T about the world-y axis through `pivot` by theta (right-handed about +y)."""
+    Rm = mink.SO3.from_y_radians(theta)
+    return mink.SE3.from_rotation_and_translation(Rm @ T.rotation(), pivot + Rm.as_matrix() @ (T.translation() - pivot))
+
+
+def tilt_path(ctx, carton, T0, phi_release_deg=30.0, x_extra=0.0, z_extra=0.0):
+    """pose_fn(a) for carry -> lower -> tilt, plus the key geometry. a in [0,1]: [0,.4] carry, [.4,.6] lower, [.6,1] tilt."""
+    g = carton_geom(ctx.cfg, carton)
+    hx = ctx.est.item.half[0]
+    L = 2 * hx - 0.015                                # pinch point -> bottom edge along the approach
+    hz = ctx.est.item.half[2]
+    ymid = float(ctx.est.item.pos[1])                 # item centre from the (attached) estimate
+    cest = ctx.est.carton_pose(carton)                # carton centre from vision (median of recent detections)
+    # tilt AWAY from the robot (plan): bottom edge near the robot-side wall, top edge swings to +x
+    xB = cest[0] - g["ix"] / 2 + hz + 0.035 + x_extra
+    zB = g["floor"] + 0.02 + z_extra
+    dy = cest[1] - ymid
+    phi = np.radians(phi_release_deg)
+
+    def vertical(zB_):
+        out = {}
+        for s in SIDES:
+            p = T0[s].translation()
+            out[s] = mink.SE3.from_rotation_and_translation(T0[s].rotation(), np.array([xB, p[1] + dy, zB_ + L]))
+        return out
+    flap_top = g["floor"] + g["depth"] + 0.99 * g["ix"] / 2           # open major flaps, outline top
+    Tc = vertical(max(zB + 0.14, flap_top + 0.05))                   # bottom edge clears the flap tips
+    Th = {s: mink.SE3.from_rotation_and_translation(T0[s].rotation(), np.array(
+        [Tc[s].translation()[0], Tc[s].translation()[1], max(T0[s].translation()[2], Tc[s].translation()[2])])) for s in SIDES}
+    Tv = vertical(zB)
+    B = np.array([xB, 0.0, zB])
+
+    def fn(a):
+        if a <= 0.25:                          # carry horizontally at hang height (item stays above the carton rim)
+            f = minjerk(a / 0.25)
+            return {s: mink.SE3.from_rotation_and_translation(T0[s].rotation(), (1 - f) * T0[s].translation() + f * Th[s].translation())
+                    for s in SIDES}
+        if a <= 0.4:                           # descend to just above the flap tips
+            f = minjerk((a - 0.25) / 0.15)
+            return {s: mink.SE3.from_rotation_and_translation(T0[s].rotation(), (1 - f) * Th[s].translation() + f * Tc[s].translation())
+                    for s in SIDES}
+        if a <= 0.6:
+            f = minjerk((a - 0.4) / 0.2)
+            return {s: mink.SE3.from_rotation_and_translation(Tc[s].rotation(), (1 - f) * Tc[s].translation() + f * Tv[s].translation())
+                    for s in SIDES}
+        t_end = 0.9 if z_extra > 0 else 1.0
+        th = phi * minjerk(min((a - 0.6) / (t_end - 0.6), 1.0))      # tilt over [0.6, t_end] ...
+        out = {s: _rot_about(Tv[s], B, th) for s in SIDES}
+        if a > 0.9 and z_extra > 0:                           # ... then lower so the bottom edge touches the floor
+            dz = -(z_extra - 0.004) * minjerk((a - 0.9) / 0.1)
+            out = {s: mink.SE3.from_rotation_and_translation(T.rotation(), T.translation() + np.array([0, 0, dz])) for s, T in out.items()}
+        return out
+    return fn
+
+
+def plan_tilt(ctx, carton):
+    """Roll out the carry/lower/tilt path offline for a few parameter choices; return the first trackable one.
+    Raises MotionFailed if none is (the item is then still safely held, nothing has touched the carton)."""
+    T0 = {s: ctx.ac.tcp(s) for s in SIDES}
+    q0 = {s: ctx.pkt.q[s].copy() for s in SIDES}
+    if hasattr(ctx, 'planned_hang_q'):
+        ctx.log('hang q planned vs actual', planned={s: np.round(ctx.planned_hang_q[s], 2).tolist() for s in SIDES}, actual={s: np.round(q0[s], 2).tolist() for s in SIDES})
+    ctx.log('plan_tilt inputs', T0L=T0['left'].translation().round(3).tolist(), item_y=round(float(ctx.est.item.pos[1]), 3), carton_est=np.round(ctx.est.carton_pose(carton), 3).tolist(), item_half=np.round(ctx.est.item.half, 3).tolist(), size=ctx.est.item.size)
+    ctx.ac.ik.set_target_carton(carton)
+    best = None
+    grid = tilt_grid(ctx)
+    for phi, xe, ze in grid:
+        err, mg = ctx.ac.rollout(q0, tilt_path(ctx, carton, T0, phi, xe, ze), n=140)
+        ctx.log('tilt try', phi=round(float(phi), 1), xe=xe, ze=ze, err_mm=round(float(err) * 1000, 1), mg=round(float(mg), 1))
+        if best is None or err < best[0]:
+            best = (err, phi, xe, ze, mg)
+        if err < 0.02 and mg > 12:
+            ctx.log("tilt plan", phi=phi, x_extra=xe, z_extra=ze, err_mm=round(float(err) * 1000, 1))
+            return phi, xe, ze
+    ctx.log("tilt plan failed", best_err_mm=round(float(best[0]) * 1000, 1), params=best[1:4])
+    ctx.ac.ik.set_target_carton(None)
+    raise MotionFailed("tilt-in path not trackable")
+
+
+def tilt_in(ctx, carton, phi_release_deg=None, x_extra=None, z_extra=0.0):
+    """Carry the hanging item over the carton, lower its bottom edge to the far wall, tilt it toward the robot
+    and release at ~phi from vertical so it settles flat."""
+    ctx.step_name = "STEP3_TILT_IN"
+    if phi_release_deg is None:
+        phi_release_deg, x_extra, z_extra = plan_tilt(ctx, carton)
+    ctx.ac.ik.set_target_carton(carton)
+    T0 = {s: ctx.ac.tcp(s) for s in SIDES}
+    fn = tilt_path(ctx, carton, T0, phi_release_deg, x_extra or 0.0, z_extra)
+    yield from follow_path(ctx, fn, T=18.0, settle_at=(0.4, 0.6), max_time=90.0)
+    ctx.log("tilted", phi_deg=phi_release_deg)
+    for s in SIDES:
+        ctx.ac.grip(s, 0)                                                  # planned release
+    yield from wait(ctx, 1.5)
+    ctx.log("released")
+    # retreat up
+    cur = {s: ctx.ac.tcp(s) for s in SIDES}
+    up = {s: mink.SE3.from_rotation_and_translation(T.rotation(), T.translation() + np.array([0, 0, 0.12])) for s, T in cur.items()}
+    yield from movel(ctx, up, T=2.0)
+    ctx.ac.ik.set_target_carton(None)
+    return float(fn(0.6)['left'].translation()[0])      # bottom-edge x (where the item stands if it does not fall)
+
+
+# ------------------------------------------------------------------ Step 4: void-fill pad
+def park_far_arm(ctx, far):
+    from sim.scene_builder import HOME_Q
+    yield from movej(ctx, {far: HOME_Q}, 2.5)
+
+
+def place_pad(ctx, carton, img_fn):
+    """Near arm picks the void-fill pad from its dispenser and places it on the item in the carton."""
+    ctx.step_name = "STEP4_PAD"
+    g = carton_geom(ctx.cfg, carton)
+    near = "left" if g["side"] > 0 else "right"
+    far = "right" if near == "left" else "left"
+    yield from park_far_arm(ctx, far)
+    pad = None
+    for _ in range(40):
+        img = img_fn()
+        pad = ctx.est.detect_pad(img, g["side"]) if img is not None else None
+        if pad is not None:
+            break
+        yield
+    if pad is None:
+        raise MotionFailed("pad not detected")
+    px, py, pyaw = pad
+    ctx.log("pad detected", x=round(float(px), 3), y=round(float(py), 3), yaw_deg=round(float(np.degrees(pyaw)), 1))
+    ctx.ac.grip(near, 0)
+    clos = rot_z(pyaw) @ np.array([0.0, 1.0, 0.0])
+    # above the pad, then straight down
+    above = pose([px, py, 0.16], -Z, clos)
+    yield from move_to(ctx, {near: above}, T=4.0)
+    yield from movel(ctx, {near: pose([px, py, 0.022], -Z, clos)}, T=2.5, vmax=0.1)
+    ctx.ac.grip(near, 255)
+    yield from wait(ctx, 1.0)
+    gap = ctx.est.gripper_gap(ctx.pkt.grip[near])
+    ctx.log("pad gripped", gap_mm=round(float(gap) * 1000, 1))
+    yield from movel(ctx, {near: pose([px, py, 0.16], -Z, clos)}, T=2.0)
+    # over the carton centre (item centre), lower until the pad rests on the item
+    item_top = g["floor"] + 2 * ctx.est.sizes[g["size"]][2]
+    cest = ctx.est.carton_pose(carton)
+    cx, cy = float(cest[0]), float(cest[1])
+    ctx.ac.ik.set_target_carton(carton)
+    yield from movel(ctx, {near: pose([cx, cy, 0.10], -Z, X)}, T=4.0, vmax=0.15)
+    yield from movel(ctx, {near: pose([cx, cy, item_top + 0.032], -Z, X)}, T=3.0, vmax=0.08)
+    ctx.ac.grip(near, 0)
+    yield from wait(ctx, 1.0)
+    yield from movel(ctx, {near: pose([cx, cy, item_top + 0.20], -Z, X)}, T=2.5)
+    ctx.ac.ik.set_target_carton(None)
+    ctx.log("pad placed")
+
+
+# ------------------------------------------------------------------ Step 5: RSC flap closing
+def _flap_sweep(hinge, inward, d, alpha_deg, tilt_off=0.012):
+    """TCP position for a fingertip pushing the outer face of a flap (hinge on the wall top).
+    `inward` = unit horizontal vector pointing from the wall toward the carton centre; alpha = flap angle
+    (90 vertical .. 0 flat)."""
+    a = np.radians(alpha_deg)
+    f = inward * np.cos(a) + Z * np.sin(a)                 # direction of the flap from the hinge
+    n = -inward * np.sin(a) + Z * np.cos(a)                # outward-facing normal of the flap
+    return hinge + d * f + (tilt_off + 0.004) * n
+
+
+def _flap_poses(carton_c, g, kind_side, alpha_deg, ztop, yaw=0.0):
+    """Return hinge, inward for a flap: kind_side in {('minor',+1),('minor',-1),('major',+1),('major',-1)}."""
+    kind, sg = kind_side
+    R = rot_z(yaw)
+    c = np.array([carton_c[0], carton_c[1], 0.0])
+    if kind == "minor":
+        hinge = c + R @ np.array([0.0, sg * (g["iy"] / 2 + 0.004), ztop])
+        inward = R @ np.array([0.0, -sg, 0.0])
+        fd = g["ix"] / 2
+    else:
+        hinge = c + R @ np.array([sg * (g["ix"] / 2 + 0.004), 0.0, ztop + 0.0045])
+        inward = R @ np.array([-sg, 0.0, 0.0])
+        fd = g["ix"] / 2
+    return hinge, inward, fd
+
+
+def fold_flaps(ctx, carton, img_fn):
+    """(a) minors folded by two mirrored sweeps, (b) majors swept closed from the outside, (c) press and hold."""
+    ctx.step_name = "STEP5_FLAPS"
+    g = carton_geom(ctx.cfg, carton)
+    near = "left" if g["side"] > 0 else "right"
+    far = "right" if near == "left" else "left"
+    img = None
+    for _ in range(30):
+        img = img_fn()
+        if img is not None:
+            break
+        yield
+    from sim.scene_builder import HOME_Q
+    yield from movej(ctx, {s_: HOME_Q for s_ in SIDES}, 3.0)         # arms out of the camera's view of the carton
+    ctx.est.reobserve_cartons()
+    yield from wait(ctx, 2.0)
+    ctx.est.watch_cartons = False
+    cxy = ctx.est.carton_pose(carton)
+    ctx.log("carton estimate", xy=np.round(cxy[:2], 3).tolist(), yaw_deg=round(float(np.degrees(cxy[2])), 1),
+            nominal=np.round(g["center"], 3).tolist())
+    cc = np.array([cxy[0], cxy[1]])
+    cyaw = float(cxy[2])
+    ztop = g["floor"] + g["depth"] + 0.004 - 0.004 + 0.004          # hinge height (wall top)
+    ctx.ac.ik.set_target_carton(carton)
+
+    def sweep(side_kinds, arms, T=7.0, a0=88.0, a1=-4.0, tail=True):
+        """side_kinds: {arm: (kind, sg)}; moves each arm's fingertip along the flap arc simultaneously."""
+        data = {}
+        for arm, ks in side_kinds.items():
+            hinge, inward, fd = _flap_poses(cc, g, ks, 0, ztop, cyaw)
+            data[arm] = (hinge, inward, 0.7 * fd)
+        def pf(a_deg, arm, off=0.035):
+            hinge, inward, d = data[arm]
+            p = _flap_sweep(hinge, inward, d, a_deg, tilt_off=off - 0.004)
+            return pose(p, -Z, X)
+        for arm in side_kinds:
+            ctx.ac.grip(arm, 255)
+        # approach: stay outside the flap tip (d beyond the flap length), come down there, then slide in along the
+        # flap's outer face to the contact radius and follow the arc
+        start = {arm: pf(a0 + 2.0, arm, 0.035) for arm in side_kinds}
+        def pf_d(a_deg, arm, d):
+            hinge, inward, _ = data[arm]
+            return pose(_flap_sweep(hinge, inward, d, a_deg, tilt_off=0.031), -Z, X)
+        outer = {arm: pf_d(a0 + 2.0, arm, 0.12 + 0.07) for arm in side_kinds}
+        hi = {arm: mink.SE3.from_rotation_and_translation(T_.rotation(), T_.translation() + np.array([0, 0, 0.10]))
+              for arm, T_ in outer.items()}
+        cur = {arm: ctx.ac.tcp(arm) for arm in side_kinds}
+        lift = {arm: mink.SE3.from_rotation_and_translation(cur[arm].rotation(), np.array([cur[arm].translation()[0], cur[arm].translation()[1], 0.12]))
+                for arm in side_kinds}
+        yield from movel(ctx, lift, T=2.0)
+        yield from movel(ctx, hi, T=4.0, vmax=0.15)
+        yield from movel(ctx, outer, T=3.0, vmax=0.08)
+        yield from movel(ctx, start, T=3.0, vmax=0.05)
+        # contact-guided close-in: move toward the flap along its outer normal until the F/T sees contact (1.5 N)
+        off = {arm: 0.035 for arm in side_kinds}
+        touched = {arm: False for arm in side_kinds}
+        f0 = {arm: ctx.ac.env_force(arm).copy() for arm in side_kinds}
+        for _ in range(int(6.0 / ctx.dt)):
+            for arm in side_kinds:
+                if not touched[arm]:
+                    off[arm] -= 0.02 * ctx.dt
+                    if np.linalg.norm(ctx.ac.env_force(arm) - f0[arm]) > 1.5 or off[arm] < -0.012:
+                        touched[arm] = True
+            ctx.ac.track({arm: pf(a0 + 2.0, arm, off[arm]) for arm in side_kinds})
+            yield
+            if all(touched.values()):
+                break
+        ctx.log("flap contact", off_mm={a_: round(v * 1000, 1) for a_, v in off.items()})
+        # arc with normal-force regulation (admittance): keep ~3 N against the flap instead of a fixed penetration
+        F_FLAP, D_FLAP = 3.0, 2500.0
+        prog = 0.0
+        t_arc = 0.0
+        while prog < 1.0 and t_arc < 3 * T:
+            ang = a0 + (a1 - a0) * minjerk(prog)
+            tg = {}
+            for arm in side_kinds:
+                hinge, inward, d = data[arm]
+                a_ = np.radians(ang)
+                n = -inward * np.sin(a_) + Z * np.cos(a_)            # outward normal of the flap
+                fn_ = float(ctx.ac.env_force(arm) @ n)              # force the flap exerts on the finger along +n
+                off[arm] += ((F_FLAP - fn_) * -1.0 if False else (fn_ - F_FLAP)) * ctx.dt / D_FLAP
+                off[arm] = float(np.clip(off[arm], -0.01, 0.05))
+                tg[arm] = pf(ang, arm, off[arm])
+            err = max(float(ctx.ac.ik.err_sym(arm, tg[arm])[0]) for arm in tg)
+            prog += float(np.clip((0.04 - err) / 0.03, 0.0, 1.0)) * ctx.dt / T
+            t_arc += ctx.dt
+            ctx.ac.track(tg)
+            yield
+        # lift off
+        cur = {arm: ctx.ac.tcp(arm) for arm in side_kinds}
+        up = {arm: mink.SE3.from_rotation_and_translation(T_.rotation(), T_.translation() + np.array([0, 0, 0.10])) for arm, T_ in cur.items()}
+        yield from movel(ctx, up, T=1.5)
+
+    # (a) minors: left arm -> +y end, right arm -> -y end (mirrored sweeps)
+    yield from sweep({"left": ("minor", +1), "right": ("minor", -1)}, ("left", "right"), a0=132.0)   # minors may lie outward after loading
+    ctx.log("minor flaps folded")
+    # (b) majors: near arm sweeps the robot-side major, far arm the far major
+    yield from sweep({near: ("major", -1), far: ("major", +1)}, (near, far), a0=94.0)
+    ctx.log("major flaps swept")
+    ctx.ac.ik.set_target_carton(None)
+
+
+def settle_item(ctx, carton, f_stop=8.0):
+    """After release: both closed grippers press the item top at two x positions (push-settle), force-stopped."""
+    ctx.step_name = "STEP3_SETTLE"
+    g = carton_geom(ctx.cfg, carton)
+    cest = ctx.est.carton_pose(carton)
+    item_top = g["floor"] + 2 * ctx.est.sizes[g["size"]][2]
+    ctx.ac.ik.set_target_carton(carton)
+    for s in SIDES:
+        ctx.ac.grip(s, 255)
+    for dx in (+0.045, -0.045):
+        x = float(cest[0] + dx)
+        ys = {"left": float(cest[1] + 0.09), "right": float(cest[1] - 0.09)}
+        hi = {s: pose([x, ys[s], item_top + 0.20], -Z, X) for s in SIDES}
+        yield from movel(ctx, hi, T=4.0, vmax=0.15)
+        z = {s: item_top + 0.20 for s in SIDES}
+        zmin = item_top + 0.017 - 0.012
+        for _ in range(int(8.0 / ctx.dt)):
+            done = True
+            for s in SIDES:
+                f = ctx.ac.env_force(s)[2]
+                if f < f_stop and z[s] > zmin:
+                    z[s] -= 0.03 * ctx.dt
+                    done = False
+            ctx.ac.track({s: pose([x, ys[s], z[s]], -Z, X) for s in SIDES})
+            yield
+            if done:
+                break
+        yield from wait(ctx, 0.7)
+        yield from movel(ctx, hi, T=2.0)
+    ctx.ac.ik.set_target_carton(None)
+    ctx.log("item settled")
+
+
+def topple_if_needed(ctx, carton, img_fn, x_item, tries=1):
+    """If the item is not seen lying flat (vision), push its top edge toward +x with a closed fingertip so it
+    topples flat (the standing item is a thin slab on its edge; S items have a small tipping margin)."""
+    g = carton_geom(ctx.cfg, carton)
+    near = "left" if g["side"] > 0 else "right"
+    cest = ctx.est.carton_pose(carton)
+    hx = ctx.est.sizes[g["size"]][0]
+    from sim.scene_builder import HOME_Q
+    for k in range(tries):
+        # clear the arms out of the camera's view of the carton before judging the item
+        yield from movej(ctx, {s_: HOME_Q for s_ in SIDES}, 3.0)
+        yield from wait(ctx, 1.0)
+        img = img_fn()
+        if img is not None and ctx.est.item_flat_in_carton(img, carton):
+            ctx.log("item seen flat", tries=k)
+            return True
+        ctx.step_name = "STEP3_TOPPLE"
+        ctx.log("item not flat -> topple push", attempt=k + 1)
+        ctx.ac.ik.set_target_carton(carton)
+        ctx.ac.grip(near, 255)
+        z_push = g["floor"] + 2 * hx - 0.03 + 0.017
+        y = float(cest[1])
+        x0 = float(x_item) - 0.075
+        cur = ctx.ac.tcp(near).translation()
+        hi = pose([x0, y, g["floor"] + 2 * hx + 0.12], -Z, X)
+        yield from movel(ctx, {near: pose([cur[0], cur[1], max(cur[2], g["floor"] + 2 * hx + 0.15)], -Z, X)}, T=1.5)
+        yield from movel(ctx, {near: hi}, T=3.0, vmax=0.12)
+        yield from movel(ctx, {near: pose([x0, y, z_push], -Z, X)}, T=2.5, vmax=0.08)
+        yield from movel(ctx, {near: pose([x0 + 0.13, y, z_push], -Z, X)}, T=4.0, vmax=0.05)
+        yield from movel(ctx, {near: pose([x0 + 0.13, y, g["floor"] + 2 * hx + 0.15], -Z, X)}, T=2.0)
+        ctx.ac.ik.set_target_carton(None)
+    yield from movej(ctx, {s_: HOME_Q for s_ in SIDES}, 3.0)
+    yield from wait(ctx, 1.0)
+    img = img_fn()
+    flat = bool(img is not None and ctx.est.item_flat_in_carton(img, carton))
+    ctx.log("after topple", flat=flat)
+    return flat

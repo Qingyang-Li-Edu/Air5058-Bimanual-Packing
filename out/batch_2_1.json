@@ -1,0 +1,36 @@
+[
+ {
+  "seed": 2,
+  "size": "M",
+  "sku_up": false,
+  "ballast": 0.89,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": false,
+  "info": {
+   "rel": [
+    0.033,
+    0.001,
+    0.081
+   ],
+   "flat": false,
+   "inside": true,
+   "below_rim": false,
+   "carton_shift": [
+    0.092,
+    -0.078
+   ]
+  },
+  "step4_ok": false,
+  "marks": {
+   "step1": 10.8,
+   "step2": 34.3,
+   "sku": 21,
+   "carton": "B",
+   "step3": 58.4,
+   "step4": 82.5
+  },
+  "wall_s": 30.9
+ }
+]

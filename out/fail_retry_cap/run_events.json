@@ -1,0 +1,426 @@
+{
+ "events": [
+  [
+   6.62,
+   "press contact",
+   {
+    "z": "[0.076, 0.076]",
+    "attempt": 0
+   }
+  ],
+  [
+   10.52,
+   "slide done",
+   {
+    "overhang": 0.035,
+    "yaw_deg": -0.4,
+    "y": -0.002
+   }
+  ],
+  [
+   14.02,
+   "plan_pick tilt inputs",
+   {
+    "T0L": "[0.28, 0.087, 0.23]",
+    "item_y": -0.003,
+    "carton_est": "[0.122, 0.279, 0.0]",
+    "item_half": "[0.09, 0.14, 0.03]",
+    "size": "M"
+   }
+  ],
+  [
+   14.02,
+   "pick plan",
+   {
+    "candidates": 4,
+    "best_score": 0.893
+   }
+  ],
+  [
+   14.02,
+   "approach clearance",
+   {
+    "clearance_mm": 79.2,
+    "score": 0.893
+   }
+  ],
+  [
+   22.02,
+   "pre-pinch err (m,deg)",
+   {
+    "left": "(0.002, 0.004)",
+    "right": "(0.002, 0.004)"
+   }
+  ],
+  [
+   23.72,
+   "at-pinch err (m,deg)",
+   {
+    "left": "(0.0, 0.003)",
+    "right": "(0.0, 0.004)",
+    "tcp": "{'left': [0.278, 0.087, 0.03], 'right': [0.278, -0.093, 0.03]}",
+    "tgt": "{'left': [0.278, 0.087, 0.03], 'right': [0.278, -0.093, 0.03]}"
+   }
+  ],
+  [
+   24.92,
+   "pinched",
+   {
+    "gap_mm": "{'left': 55.2, 'right': 55.2}"
+   }
+  ],
+  [
+   26.42,
+   "grip fault detected",
+   {
+    "state": "STEP2",
+    "detail": "jaw left the item: left 81 mm, right 81 mm"
+   }
+  ],
+  [
+   30.02,
+   "gripper driver answers again",
+   {
+    "after_s": 3.6
+   }
+  ],
+  [
+   39.02,
+   "item found on the table -> re-enter Step 1",
+   {
+    "pos": "[0.374, -0.011]",
+    "attempt": 1
+   }
+  ],
+  [
+   43.64,
+   "press contact",
+   {
+    "z": "[0.076, 0.076]",
+    "attempt": 0
+   }
+  ],
+  [
+   45.14,
+   "slide done",
+   {
+    "overhang": 0.035,
+    "yaw_deg": 0.3,
+    "y": -0.002
+   }
+  ],
+  [
+   48.64,
+   "plan_pick tilt inputs",
+   {
+    "T0L": "[0.278, 0.087, 0.23]",
+    "item_y": -0.003,
+    "carton_est": "[0.122, 0.279, 0.0]",
+    "item_half": "[0.09, 0.14, 0.03]",
+    "size": "M"
+   }
+  ],
+  [
+   48.64,
+   "pick plan",
+   {
+    "candidates": 4,
+    "best_score": 0.803
+   }
+  ],
+  [
+   48.64,
+   "approach clearance",
+   {
+    "clearance_mm": 79.2,
+    "score": 0.803
+   }
+  ],
+  [
+   56.64,
+   "pre-pinch err (m,deg)",
+   {
+    "left": "(0.003, 0.499)",
+    "right": "(0.002, 0.499)"
+   }
+  ],
+  [
+   58.34,
+   "at-pinch err (m,deg)",
+   {
+    "left": "(0.0, 0.024)",
+    "right": "(0.0, 0.024)",
+    "tcp": "{'left': [0.276, 0.085, 0.03], 'right': [0.276, -0.095, 0.03]}",
+    "tgt": "{'left': [0.276, 0.085, 0.03], 'right': [0.276, -0.095, 0.03]}"
+   }
+  ],
+  [
+   59.54,
+   "pinched",
+   {
+    "gap_mm": "{'left': 55.2, 'right': 55.2}"
+   }
+  ],
+  [
+   61.46,
+   "grip fault detected",
+   {
+    "state": "STEP2",
+    "detail": "jaw left the item: left 81 mm, right 81 mm"
+   }
+  ],
+  [
+   65.06,
+   "gripper driver answers again",
+   {
+    "after_s": 3.6
+   }
+  ],
+  [
+   74.06,
+   "item found on the table -> re-enter Step 1",
+   {
+    "pos": "[0.373, -0.01]",
+    "attempt": 2
+   }
+  ],
+  [
+   78.68,
+   "press contact",
+   {
+    "z": "[0.076, 0.076]",
+    "attempt": 0
+   }
+  ],
+  [
+   80.14,
+   "slide done",
+   {
+    "overhang": 0.035,
+    "yaw_deg": 0.8,
+    "y": -0.003
+   }
+  ],
+  [
+   83.64,
+   "plan_pick tilt inputs",
+   {
+    "T0L": "[0.279, 0.085, 0.23]",
+    "item_y": -0.004,
+    "carton_est": "[0.122, 0.279, 0.0]",
+    "item_half": "[0.09, 0.14, 0.03]",
+    "size": "M"
+   }
+  ],
+  [
+   83.64,
+   "pick plan",
+   {
+    "candidates": 4,
+    "best_score": 1.014
+   }
+  ],
+  [
+   83.64,
+   "approach clearance",
+   {
+    "clearance_mm": 79.2,
+    "score": 1.014
+   }
+  ],
+  [
+   91.64,
+   "pre-pinch err (m,deg)",
+   {
+    "left": "(0.001, 1.256)",
+    "right": "(0.003, 1.256)"
+   }
+  ],
+  [
+   93.34,
+   "at-pinch err (m,deg)",
+   {
+    "left": "(0.0, 0.074)",
+    "right": "(0.0, 0.074)",
+    "tcp": "{'left': [0.278, 0.085, 0.03], 'right': [0.278, -0.095, 0.03]}",
+    "tgt": "{'left': [0.278, 0.085, 0.03], 'right': [0.278, -0.095, 0.03]}"
+   }
+  ],
+  [
+   94.54,
+   "pinched",
+   {
+    "gap_mm": "{'left': 55.2, 'right': 55.0}"
+   }
+  ],
+  [
+   96.6,
+   "grip fault detected",
+   {
+    "state": "STEP2",
+    "detail": "jaw left the item: left 81 mm, right 81 mm"
+   }
+  ],
+  [
+   100.2,
+   "gripper driver answers again",
+   {
+    "after_s": 3.6
+   }
+  ],
+  [
+   109.2,
+   "item found on the table -> re-enter Step 1",
+   {
+    "pos": "[0.373, -0.01]",
+    "attempt": 3
+   }
+  ],
+  [
+   113.82,
+   "press contact",
+   {
+    "z": "[0.076, 0.076]",
+    "attempt": 0
+   }
+  ],
+  [
+   115.06,
+   "slide done",
+   {
+    "overhang": 0.035,
+    "yaw_deg": 0.5,
+    "y": -0.004
+   }
+  ],
+  [
+   118.56,
+   "plan_pick tilt inputs",
+   {
+    "T0L": "[0.281, 0.087, 0.23]",
+    "item_y": -0.004,
+    "carton_est": "[0.122, 0.279, 0.0]",
+    "item_half": "[0.09, 0.14, 0.03]",
+    "size": "M"
+   }
+  ],
+  [
+   118.56,
+   "pick plan",
+   {
+    "candidates": 4,
+    "best_score": 0.761
+   }
+  ],
+  [
+   118.56,
+   "approach clearance",
+   {
+    "clearance_mm": 79.2,
+    "score": 0.761
+   }
+  ],
+  [
+   126.56,
+   "pre-pinch err (m,deg)",
+   {
+    "left": "(0.001, 0.158)",
+    "right": "(0.001, 0.158)"
+   }
+  ],
+  [
+   128.26,
+   "at-pinch err (m,deg)",
+   {
+    "left": "(0.001, 0.142)",
+    "right": "(0.002, 0.142)",
+    "tcp": "{'left': [0.279, 0.084, 0.03], 'right': [0.28, -0.096, 0.03]}",
+    "tgt": "{'left': [0.278, 0.086, 0.03], 'right': [0.278, -0.094, 0.03]}"
+   }
+  ],
+  [
+   129.46,
+   "pinched",
+   {
+    "gap_mm": "{'left': 55.2, 'right': 55.2}"
+   }
+  ],
+  [
+   131.74,
+   "grip fault detected",
+   {
+    "state": "STEP2",
+    "detail": "jaw left the item: left 81 mm, right 81 mm"
+   }
+  ],
+  [
+   135.34,
+   "gripper driver answers again",
+   {
+    "after_s": 3.6
+   }
+  ]
+ ],
+ "faults": [
+  [
+   25.74,
+   "F1_grip_loss",
+   {
+    "side": "both",
+    "duration": 3.7874703552298308
+   }
+  ],
+  [
+   29.54,
+   "F1_end",
+   {}
+  ],
+  [
+   60.9,
+   "F1_grip_loss",
+   {
+    "side": "both",
+    "duration": 3.2011827665876824
+   }
+  ],
+  [
+   64.12,
+   "F1_end",
+   {}
+  ],
+  [
+   96.04,
+   "F1_grip_loss",
+   {
+    "side": "both",
+    "duration": 3.8044378711792692
+   }
+  ],
+  [
+   99.86,
+   "F1_end",
+   {}
+  ],
+  [
+   131.16,
+   "F1_grip_loss",
+   {
+    "side": "both",
+    "duration": 3.3673703236331547
+   }
+  ],
+  [
+   134.54,
+   "F1_end",
+   {}
+  ]
+ ],
+ "episode": {
+  "size": "M",
+  "pos": "[0.44523824482650964, -0.023476851784337234, 0.03]",
+  "yaw": 0.023717992454221293,
+  "sku_up": true,
+  "ballast_mass": 0.7516663000055422,
+  "ballast_frac": -0.28182278225258217
+ }
+}

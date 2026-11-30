@@ -1,0 +1,1367 @@
+[
+ {
+  "seed": 400,
+  "size": "M",
+  "sku_up": true,
+  "ballast": 0.66,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    0.016,
+    0.01,
+    0.034
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    0.006,
+    0.088
+   ]
+  },
+  "step4_ok": true,
+  "sealed_ok": true,
+  "sealed_info": {
+   "sealed": true,
+   "in_lane": true,
+   "closed": true,
+   "contents": true,
+   "y": 0.368,
+   "majors": [
+    -0.1,
+    -0.1
+   ]
+  },
+  "full_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    -0.0,
+    -0.0
+   ],
+   "s2_ready": [
+    -0.0,
+    -0.0
+   ],
+   "s2_via": [
+    -0.0,
+    -0.0
+   ],
+   "s2_prepinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_atpinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_closed": [
+    -0.0,
+    -0.0
+   ]
+  },
+  "marks": {
+   "recoveries": [
+    [
+     65.2,
+     "grip_fault",
+     "carton_settle"
+    ]
+   ],
+   "step1": 13.9,
+   "after1": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "step2": 38.9,
+   "after2": [
+    [
+     -0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "sku": 21,
+   "carton": "B",
+   "step3": 114.3,
+   "step4": 138.4,
+   "step5": 180.7,
+   "sealed_by_controller": true,
+   "step6": 208.6
+  },
+  "faults": [
+   [
+    49.8,
+    "F1_grip_loss",
+    {
+     "side": "both",
+     "duration": 4.496430704203176
+    }
+   ],
+   [
+    54.3,
+    "F1_end",
+    {}
+   ]
+  ],
+  "recoveries": [
+   [
+    65.2,
+    "grip_fault",
+    "carton_settle"
+   ]
+  ],
+  "wall_s": 164.0
+ },
+ {
+  "seed": 401,
+  "size": "S",
+  "sku_up": false,
+  "ballast": 0.84,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    0.016,
+    0.011,
+    0.032
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    0.001,
+    -0.102
+   ]
+  },
+  "step4_ok": true,
+  "sealed_ok": true,
+  "sealed_info": {
+   "sealed": true,
+   "in_lane": true,
+   "closed": true,
+   "contents": true,
+   "y": -0.382,
+   "majors": [
+    -0.1,
+    -0.1
+   ]
+  },
+  "full_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    -0.0,
+    -0.0
+   ],
+   "s2_ready": [
+    -0.0,
+    -0.0
+   ],
+   "s2_via": [
+    -0.0,
+    -0.0
+   ],
+   "s2_prepinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_atpinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_closed": [
+    -0.0,
+    -0.0
+   ]
+  },
+  "marks": {
+   "recoveries": [
+    [
+     74.2,
+     "grip_fault",
+     "carton_settle"
+    ]
+   ],
+   "step1": 20.6,
+   "after1": [
+    [
+     -0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     -0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "step2": 45.6,
+   "after2": [
+    [
+     -0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "sku": 20,
+   "carton": "A",
+   "step3": 123.5,
+   "step4": 147.6,
+   "step5": 189.8,
+   "sealed_by_controller": true,
+   "step6": 217.7
+  },
+  "faults": [
+   [
+    61.5,
+    "F1_grip_loss",
+    {
+     "side": "both",
+     "duration": 3.4609967681212135
+    }
+   ],
+   [
+    64.9,
+    "F1_end",
+    {}
+   ]
+  ],
+  "recoveries": [
+   [
+    74.2,
+    "grip_fault",
+    "carton_settle"
+   ]
+  ],
+  "wall_s": 205.4
+ },
+ {
+  "seed": 402,
+  "size": "M",
+  "sku_up": false,
+  "ballast": 0.61,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    0.016,
+    0.005,
+    0.034
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    0.006,
+    0.088
+   ]
+  },
+  "step4_ok": true,
+  "sealed_ok": true,
+  "sealed_info": {
+   "sealed": true,
+   "in_lane": true,
+   "closed": true,
+   "contents": true,
+   "y": 0.368,
+   "majors": [
+    -0.1,
+    -0.1
+   ]
+  },
+  "full_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    -0.0,
+    -0.0
+   ],
+   "s2_ready": [
+    -0.0,
+    -0.0
+   ],
+   "s2_via": [
+    -0.0,
+    -0.0
+   ],
+   "s2_prepinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_atpinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_closed": [
+    -0.0,
+    -0.0
+   ]
+  },
+  "marks": {
+   "recoveries": [
+    [
+     65.3,
+     "grip_fault",
+     "carton_settle"
+    ]
+   ],
+   "step1": 13.6,
+   "after1": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "step2": 38.6,
+   "after2": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "sku": 21,
+   "carton": "B",
+   "step3": 114.4,
+   "step4": 138.5,
+   "step5": 181.0,
+   "sealed_by_controller": true,
+   "step6": 208.9
+  },
+  "faults": [
+   [
+    50.7,
+    "F1_grip_loss",
+    {
+     "side": "both",
+     "duration": 3.645952691279727
+    }
+   ],
+   [
+    54.4,
+    "F1_end",
+    {}
+   ]
+  ],
+  "recoveries": [
+   [
+    65.3,
+    "grip_fault",
+    "carton_settle"
+   ]
+  ],
+  "wall_s": 166.3
+ },
+ {
+  "seed": 403,
+  "size": "M",
+  "sku_up": false,
+  "ballast": 0.73,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    0.025,
+    0.013,
+    0.034
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    0.006,
+    0.088
+   ]
+  },
+  "step4_ok": true,
+  "sealed_ok": true,
+  "sealed_info": {
+   "sealed": true,
+   "in_lane": true,
+   "closed": true,
+   "contents": true,
+   "y": 0.368,
+   "majors": [
+    -0.1,
+    -0.1
+   ]
+  },
+  "full_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    -0.0,
+    -0.0
+   ],
+   "s2_ready": [
+    -0.0,
+    -0.0
+   ],
+   "s2_via": [
+    -0.0,
+    -0.0
+   ],
+   "s2_prepinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_atpinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_closed": [
+    -0.0,
+    -0.0
+   ]
+  },
+  "marks": {
+   "recoveries": [
+    [
+     64.6,
+     "grip_fault",
+     "carton_settle"
+    ]
+   ],
+   "step1": 14.2,
+   "after1": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "step2": 39.2,
+   "after2": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "sku": 21,
+   "carton": "B",
+   "step3": 113.7,
+   "step4": 137.8,
+   "step5": 180.1,
+   "sealed_by_controller": true,
+   "step6": 208.0
+  },
+  "faults": [
+   [
+    50.5,
+    "F1_grip_loss",
+    {
+     "side": "both",
+     "duration": 3.2137560541252292
+    }
+   ],
+   [
+    53.7,
+    "F1_end",
+    {}
+   ]
+  ],
+  "recoveries": [
+   [
+    64.6,
+    "grip_fault",
+    "carton_settle"
+   ]
+  ],
+  "wall_s": 165.1
+ },
+ {
+  "seed": 404,
+  "size": "M",
+  "sku_up": true,
+  "ballast": 0.75,
+  "finished": false,
+  "error": "TaskAbort: item lost in the well between the cartons (no pinchable edge on the conveyor floor)",
+  "carton_ok": true,
+  "step3_ok": false,
+  "info": {
+   "rel": [
+    -0.077,
+    -0.015,
+    0.094
+   ],
+   "flat": false,
+   "inside": true,
+   "below_rim": false,
+   "carton_shift": [
+    0.005,
+    0.006
+   ]
+  },
+  "step4_ok": false,
+  "sealed_ok": false,
+  "sealed_info": {
+   "sealed": false,
+   "in_lane": false,
+   "closed": false,
+   "contents": false,
+   "y": 0.286,
+   "majors": [
+    126.1,
+    126.1
+   ]
+  },
+  "full_ok": false,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    -0.0,
+    -0.0
+   ],
+   "s2_ready": [
+    -0.0,
+    -0.0
+   ],
+   "s2_via": [
+    -0.0,
+    -0.0
+   ],
+   "s2_prepinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_atpinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_closed": [
+    -0.0,
+    -0.0
+   ]
+  },
+  "marks": {
+   "recoveries": [
+    [
+     62.9,
+     "grip_fault",
+     "item_in_well"
+    ]
+   ],
+   "step1": 11.8,
+   "after1": [
+    [
+     -0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     -0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "step2": 36.8,
+   "after2": [
+    [
+     -0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "sku": 21,
+   "carton": "B"
+  },
+  "faults": [
+   [
+    45.7,
+    "F1_grip_loss",
+    {
+     "side": "both",
+     "duration": 3.7874703552298308
+    }
+   ],
+   [
+    49.5,
+    "F1_end",
+    {}
+   ]
+  ],
+  "recoveries": [
+   [
+    62.9,
+    "grip_fault",
+    "item_in_well"
+   ]
+  ],
+  "wall_s": 50.3
+ },
+ {
+  "seed": 405,
+  "size": "S",
+  "sku_up": false,
+  "ballast": 0.79,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    0.025,
+    -0.0,
+    0.032
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    0.002,
+    -0.089
+   ]
+  },
+  "step4_ok": true,
+  "sealed_ok": true,
+  "sealed_info": {
+   "sealed": true,
+   "in_lane": true,
+   "closed": true,
+   "contents": true,
+   "y": -0.369,
+   "majors": [
+    -0.1,
+    -0.1
+   ]
+  },
+  "full_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    -0.0,
+    -0.0
+   ],
+   "s2_ready": [
+    -0.0,
+    -0.0
+   ],
+   "s2_via": [
+    -0.0,
+    -0.0
+   ],
+   "s2_prepinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_atpinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_closed": [
+    -0.0,
+    -0.0
+   ]
+  },
+  "marks": {
+   "recoveries": [
+    [
+     60.3,
+     "grip_fault",
+     "carton_settle"
+    ]
+   ],
+   "step1": 12.2,
+   "after1": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "step2": 37.2,
+   "after2": [
+    [
+     0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "sku": 20,
+   "carton": "A",
+   "step3": 109.5,
+   "step4": 133.6,
+   "step5": 175.9,
+   "sealed_by_controller": true,
+   "step6": 203.8
+  },
+  "faults": [
+   [
+    47.5,
+    "F1_grip_loss",
+    {
+     "side": "both",
+     "duration": 3.3600242752129277
+    }
+   ],
+   [
+    50.9,
+    "F1_end",
+    {}
+   ]
+  ],
+  "recoveries": [
+   [
+    60.3,
+    "grip_fault",
+    "carton_settle"
+   ]
+  ],
+  "wall_s": 183.0
+ },
+ {
+  "seed": 406,
+  "size": "M",
+  "sku_up": false,
+  "ballast": 0.89,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    -0.015,
+    -0.007,
+    0.034
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    0.004,
+    0.088
+   ]
+  },
+  "step4_ok": true,
+  "sealed_ok": true,
+  "sealed_info": {
+   "sealed": true,
+   "in_lane": true,
+   "closed": true,
+   "contents": true,
+   "y": 0.368,
+   "majors": [
+    -0.1,
+    -0.1
+   ]
+  },
+  "full_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    -0.0,
+    -0.0
+   ],
+   "s2_ready": [
+    -0.0,
+    -0.0
+   ],
+   "s2_via": [
+    -0.0,
+    -0.0
+   ],
+   "s2_prepinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_atpinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_closed": [
+    -0.0,
+    -0.0
+   ]
+  },
+  "marks": {
+   "recoveries": [
+    [
+     47.3,
+     "grip_fault",
+     "table_restart"
+    ]
+   ],
+   "step1": 55.4,
+   "after1": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "step2": 80.4,
+   "after2": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "sku": 21,
+   "carton": "B",
+   "step3": 139.5,
+   "step4": 163.6,
+   "step5": 205.8,
+   "sealed_by_controller": true,
+   "step6": 233.7
+  },
+  "faults": [
+   [
+    26.5,
+    "F1_grip_loss",
+    {
+     "side": "both",
+     "duration": 3.903657865158232
+    }
+   ],
+   [
+    30.4,
+    "F1_end",
+    {}
+   ]
+  ],
+  "recoveries": [
+   [
+    47.3,
+    "grip_fault",
+    "table_restart"
+   ]
+  ],
+  "wall_s": 155.3
+ },
+ {
+  "seed": 407,
+  "size": "S",
+  "sku_up": true,
+  "ballast": 0.72,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    0.024,
+    0.017,
+    0.032
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    0.002,
+    -0.108
+   ]
+  },
+  "step4_ok": true,
+  "sealed_ok": true,
+  "sealed_info": {
+   "sealed": true,
+   "in_lane": true,
+   "closed": true,
+   "contents": true,
+   "y": -0.388,
+   "majors": [
+    -0.1,
+    -0.1
+   ]
+  },
+  "full_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    -0.0,
+    -0.0
+   ],
+   "s2_ready": [
+    -0.0,
+    -0.0
+   ],
+   "s2_via": [
+    -0.0,
+    -0.0
+   ],
+   "s2_prepinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_atpinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_closed": [
+    -0.0,
+    -0.0
+   ]
+  },
+  "marks": {
+   "recoveries": [
+    [
+     67.9,
+     "grip_fault",
+     "carton_settle"
+    ]
+   ],
+   "step1": 14.7,
+   "after1": [
+    [
+     -0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "step2": 39.7,
+   "after2": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "sku": 20,
+   "carton": "A",
+   "step3": 117.5,
+   "step4": 141.6,
+   "step5": 183.8,
+   "sealed_by_controller": true,
+   "step6": 211.7
+  },
+  "faults": [
+   [
+    53.3,
+    "F1_grip_loss",
+    {
+     "side": "both",
+     "duration": 4.4534922838091555
+    }
+   ],
+   [
+    57.8,
+    "F1_end",
+    {}
+   ]
+  ],
+  "recoveries": [
+   [
+    67.9,
+    "grip_fault",
+    "carton_settle"
+   ]
+  ],
+  "wall_s": 170.2
+ },
+ {
+  "seed": 408,
+  "size": "S",
+  "sku_up": true,
+  "ballast": 0.88,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    0.027,
+    0.011,
+    0.032
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    0.002,
+    -0.086
+   ]
+  },
+  "step4_ok": true,
+  "sealed_ok": true,
+  "sealed_info": {
+   "sealed": true,
+   "in_lane": true,
+   "closed": true,
+   "contents": true,
+   "y": -0.366,
+   "majors": [
+    -0.1,
+    -0.1
+   ]
+  },
+  "full_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    -0.0,
+    -0.0
+   ],
+   "s2_ready": [
+    -0.0,
+    -0.0
+   ],
+   "s2_via": [
+    -0.0,
+    -0.0
+   ],
+   "s2_prepinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_atpinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_closed": [
+    -0.0,
+    -0.0
+   ]
+  },
+  "marks": {
+   "recoveries": [
+    [
+     62.8,
+     "grip_fault",
+     "carton_settle"
+    ]
+   ],
+   "step1": 12.6,
+   "after1": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "step2": 37.6,
+   "after2": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "sku": 20,
+   "carton": "A",
+   "step3": 93.8,
+   "step4": 117.9,
+   "step5": 160.1,
+   "sealed_by_controller": true,
+   "step6": 188.0
+  },
+  "faults": [
+   [
+    48.3,
+    "F1_grip_loss",
+    {
+     "side": "both",
+     "duration": 4.299443198350724
+    }
+   ],
+   [
+    52.6,
+    "F1_end",
+    {}
+   ]
+  ],
+  "recoveries": [
+   [
+    62.8,
+    "grip_fault",
+    "carton_settle"
+   ]
+  ],
+  "wall_s": 161.7
+ },
+ {
+  "seed": 409,
+  "size": "S",
+  "sku_up": true,
+  "ballast": 0.62,
+  "finished": true,
+  "error": null,
+  "carton_ok": true,
+  "step3_ok": true,
+  "info": {
+   "rel": [
+    0.023,
+    -0.005,
+    0.032
+   ],
+   "flat": true,
+   "inside": true,
+   "below_rim": true,
+   "carton_shift": [
+    0.002,
+    -0.091
+   ]
+  },
+  "step4_ok": true,
+  "sealed_ok": true,
+  "sealed_info": {
+   "sealed": true,
+   "in_lane": true,
+   "closed": true,
+   "contents": true,
+   "y": -0.371,
+   "majors": [
+    -0.1,
+    -0.1
+   ]
+  },
+  "full_ok": true,
+  "qp_fallback": 0,
+  "qp_hold": 0,
+  "probes": {
+   "s2_start": [
+    -0.0,
+    -0.0
+   ],
+   "s2_ready": [
+    -0.0,
+    -0.0
+   ],
+   "s2_via": [
+    -0.0,
+    -0.0
+   ],
+   "s2_prepinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_atpinch": [
+    -0.0,
+    -0.0
+   ],
+   "s2_closed": [
+    -0.0,
+    -0.0
+   ]
+  },
+  "marks": {
+   "recoveries": [
+    [
+     68.5,
+     "grip_fault",
+     "carton_settle"
+    ]
+   ],
+   "step1": 15.6,
+   "after1": [
+    [
+     -0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "afterpinch": [
+    [
+     -0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "step2": 40.7,
+   "after2": [
+    [
+     -0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     -0.0
+    ]
+   ],
+   "sku": 20,
+   "carton": "A",
+   "step3": 117.8,
+   "step4": 141.9,
+   "step5": 184.1,
+   "sealed_by_controller": true,
+   "step6": 212.0
+  },
+  "faults": [
+   [
+    54.0,
+    "F1_grip_loss",
+    {
+     "side": "both",
+     "duration": 4.215137419758806
+    }
+   ],
+   [
+    58.2,
+    "F1_end",
+    {}
+   ]
+  ],
+  "recoveries": [
+   [
+    68.5,
+    "grip_fault",
+    "carton_settle"
+   ]
+  ],
+  "wall_s": 150.4
+ }
+]

@@ -1,0 +1,24 @@
+[project]
+name = "air5058-pack-cell"
+version = "0.5.0"
+description = "Bimanual flat-item pack cell in MuJoCo (2x UR5e + Robotiq 2F-85)"
+requires-python = ">=3.13"
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+extend-exclude = ["assets", "experiments/archive"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I"]
+ignore = [
+    "E501",   # long lines are tolerated in dense numeric code
+    "E702",   # a few `a = ...; b = ...` one-liners in scripts
+    "B905",   # zip(strict=) adds noise for fixed-size arm vectors
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["sim", "perception", "control", "fsm", "eval", "viz", "experiments"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
