@@ -25,8 +25,3 @@ class CamModel:
 def overhead_cam(cfg):
     c = cfg["camera"]
     return CamModel(c["pos"], [1, 0, 0], [0, 1, 0], c["fovy"], c["width"], c["height"])
-
-
-def scanner_cam(cfg):
-    s = cfg["scanner"]
-    return CamModel(s["pos"], [0, -1, 0], [0, 0, 1], s.get("fovy", 40), cfg["camera"]["width"], cfg["camera"]["height"])

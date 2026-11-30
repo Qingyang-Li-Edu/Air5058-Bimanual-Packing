@@ -1,0 +1,29 @@
+kind PLATE estimator: PLATE pose [ 0.473  0.004 -0.071]
+  GT: bottom cushion A rel. carton [ 0.006 -0.007  0.004] inside=True  carton y=-0.546
+[ 41.57] STEP2_SLIDE_TO_EDGE: slide round {'n': 0, 'x': 0.473, 'y': 0.004, 'yaw_deg': -4.1, 'e_over': 0.1}
+[ 54.39] STEP2_SLIDE_TO_EDGE: fingertip slipped off the plate {'round': 0}
+[ 62.75] STEP2_SLIDE_TO_EDGE: slide round {'n': 1, 'x': 0.392, 'y': -0.001, 'yaw_deg': -5.6, 'e_over': 0.017}
+[ 80.95] STEP2_SLIDE_TO_EDGE: slide round {'n': 2, 'x': 0.376, 'y': -0.0, 'yaw_deg': -5.4, 'e_over': 0.001}
+[ 98.31] STEP2_SLIDE_TO_EDGE: slide round {'n': 3, 'x': 0.376, 'y': 0.0, 'yaw_deg': -5.0, 'e_over': 0.002}
+snapshot saved: out/v1/snap_crash.pkl (t=114.8 s)
+Traceback (most recent call last):
+  File "<frozen runpy>", line 203, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/Users/quinnlee/Desktop/AIR 5058/Final Project/experiments/dev_run.py", line 115, in <module>
+    main()
+    ~~~~^^
+  File "/Users/quinnlee/Desktop/AIR 5058/Final Project/experiments/dev_run.py", line 57, in main
+    run_skills(a.skills, w, ctx, c)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/quinnlee/Desktop/AIR 5058/Final Project/experiments/dev_run.py", line 78, in run_skills
+    run(w, ctx, sk.slide_to_edge(ctx))
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/quinnlee/Desktop/AIR 5058/Final Project/experiments/dev_run.py", line 72, in run
+    return drive(w, ctx, gen, on_tick=run_hook[0], **kw)
+  File "/Users/quinnlee/Desktop/AIR 5058/Final Project/fsm/context.py", line 71, in drive
+    next(gen)
+    ~~~~^^^^^
+  File "/Users/quinnlee/Desktop/AIR 5058/Final Project/fsm/skills.py", line 202, in slide_to_edge
+    raise MotionFailed("slide-to-edge: plate not at the edge after the allowed rounds")
+control.motion.MotionFailed: slide-to-edge: plate not at the edge after the allowed rounds
+ERROR conda.cli.main_run:execute(142): `conda run python -u -m experiments.dev_run 1 step1 slide` failed. (See above for error)

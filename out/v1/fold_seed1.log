@@ -1,0 +1,8 @@
+snapshot loaded: after_step4 (t=160.1 s)
+kind PLATE estimator: PLATE pose [0.348 0.188 0.   ]
+[180.28] STEP5_FLAPS: minors folded 
+  [ 192.6] minors released: flaps deg {'majorj-1': 90.1, 'majorj1': 90.1, 'minorj-1': 16.3, 'minorj1': 18.4}
+[212.32] STEP5_FLAPS: majors folded 
+  flaps deg {'majorj-1': 13.9, 'majorj1': 12.4, 'minorj-1': 1.4, 'minorj1': 1.4}
+snapshot saved: out/v1/snap_after_step5.pkl (t=212.3 s)
+video saved: out/v1/dev_1.mp4 (653 frames)

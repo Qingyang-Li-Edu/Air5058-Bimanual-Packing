@@ -1,0 +1,17 @@
+F1: forearm bump on a held item. 4 directions x 2 arms per cell, duration 0.2 s
+item    grip  force  trk err[deg]  tcp push[mm]  slip>5mm/tilt>10  dropped  peak g
+PLATE     30  NOT HELD in the baseline (z=0.009)
+PLATE     60  NOT HELD in the baseline (z=0.009)
+PLATE    120  NOT HELD in the baseline (z=0.009)
+PLATE    255    40N          0.26           0.8              0.00     0.00     0.0
+PLATE    255    80N          0.34           1.5              0.00     0.00     0.0
+PLATE    255   120N          0.44           2.4              0.00     0.00     0.0
+VASE      30  NOT HELD in the baseline (z=-0.000)
+VASE      60  NOT HELD in the baseline (z=-0.000)
+VASE     120    40N          0.35           3.3              0.00     0.00     2.5
+VASE     120    80N          0.56           6.7              0.00     0.00     2.6
+VASE     120   120N          0.75          10.1              0.00     0.00     2.9
+VASE     255    40N          0.34           2.7              0.00     0.00    51.7
+VASE     255    80N          0.52           5.6              0.00     0.00    52.0
+VASE     255   120N          0.69           8.6              0.00     0.00    52.3
+configured: force [40, 80] N, duration [0.1, 0.3] s

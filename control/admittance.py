@@ -1,20 +1,26 @@
-"""Translational admittance on gravity-compensated F/T:  D xdot + K x = F_ext - F_ref (per axis)."""
+"""The one admittance law of the cell (PLAN_v1.md section 6), used by every force-controlled skill: touch-down,
+cushion press, flap sweeps and the press-and-follow of Step 6.
+
+    D xdot + K x = f_ref - f_meas        (along one axis, force = push of the environment on the tool)
+
+The measured force goes through a first-order low-pass first. K = 0 is a pure damper (the tool creeps until the contact
+force equals the reference: pressing, sweeping, following); K > 0 is a compliant spring around the nominal position.
+`step` returns the offset along the axis (positive = further into the contact).
+"""
 import numpy as np
 
 
 class Admittance:
-    def __init__(self, D=400.0, K=800.0, xmax=0.03, axes=(0, 0, 1)):
-        self.D, self.K, self.xmax = D, K, xmax
-        self.axes = np.asarray(axes, float)
+    def __init__(self, D=1500.0, K=0.0, xmax=0.03, tau=0.05):
+        self.D, self.K, self.xmax, self.tau = D, K, xmax, tau
         self.x = 0.0
+        self.f = None
 
-    def reset(self):
-        self.x = 0.0
+    def reset(self, x=0.0):
+        self.x, self.f = x, None
 
-    def step(self, f_meas_along, f_ref, dt):
-        """f_meas_along: measured contact force along the compliant axis (N, positive = pushing back).
-        Returns the offset (m) to add along the axis (positive = move further into contact)."""
-        err = f_ref - f_meas_along            # need more push -> move into contact
-        xdot = (err - self.K * self.x) / self.D
+    def step(self, f_meas, f_ref, dt):
+        self.f = f_meas if self.f is None else self.f + (f_meas - self.f) * min(1.0, dt / self.tau)
+        xdot = (f_ref - self.f - self.K * self.x) / self.D
         self.x = float(np.clip(self.x + xdot * dt, -self.xmax, self.xmax))
         return self.x

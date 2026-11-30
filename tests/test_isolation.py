@@ -15,9 +15,10 @@ def test_no_ground_truth_in_controller():
 
 
 def test_mjdata_only_in_robot_kinematics():
-    """MjData may only appear in control/arm_ctrl.py (clearance check on the robot-only model)."""
+    """MjData may only appear in control/arm_ctrl.py and control/ik.py, on the robot-only model (clearance checks,
+    the gripper linkage table)."""
     for pkg in ("perception", "fsm", "control"):
         for f in (ROOT / pkg).glob("*.py"):
-            if f.name == "arm_ctrl.py":
+            if f.name in ("arm_ctrl.py", "ik.py"):
                 continue
             assert "MjData" not in f.read_text(), f.name

@@ -8,3 +8,8 @@ __pycache__/
 MUJOCO_LOG.TXT
 # duplicate of report/AIR5058_demo_video.mp4
 out/final_video.mp4
+
+# v1 dev artefacts: videos, snapshots, scratch images (logs stay tracked)
+out/v1/*.mp4
+out/v1/*.pkl
+out/v1/*.png

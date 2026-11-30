@@ -1,0 +1,8 @@
+F2 GigE faults on the stopped belt, packet_px=8000, packets [1, 4], p_drop=0.4: 5331 frames delivered, 715 damaged, 477 dropped
+position error of the estimate [mm]; robust = integrity check + gate + KF, raw = nofilter
+item   estimator      n   >5mm  >10mm  >20mm     max  median
+PLATE  robust      1668  0.001  0.000  0.000     7.7    2.16
+PLATE  raw         1668  0.047  0.042  0.035    74.2    2.16
+VASE   robust      3663  0.001  0.000  0.000     5.9    2.55
+VASE   raw         3663  0.014  0.008  0.003    29.9    2.55
+frames with a wrong or undecided kind vote after the first 10 frames: robust 0, raw 9

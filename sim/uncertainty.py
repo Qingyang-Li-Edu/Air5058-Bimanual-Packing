@@ -1,89 +1,96 @@
-"""Seeded uncertainty models. Every event is logged (time + params) for the HUD / eval.
+"""Seeded uncertainty models (PLAN_v1.md section 5). Every event is logged (time + params) for the HUD and eval.
 
-R1  item pose in the infeed region (x, y uniform, yaw U(+-20deg)), rejection-sampled so the item lies fully on the table
-R2  size class S/M, ballast mass, ballast offset, SKU face up/down (50/50)
-F1  gripper supply brown-out: both grippers lose holding force for 3-4.5 s (common-mode driver fault), onset uniform
-    over the part of the hold in which the item is above a support (Step 2 lift over the table, Step 3 over
-    the carton; 13-22 s measured, so every run gets its fault). A single gripper losing force is harmless here: the other
-    pinch carries the 1.2 kg item alone (measured, see PROGRESS D33).
-F2  camera fault, two-state Gilbert-Elliott chain per frame; BAD = drop | corner jitter | ID misread
+R1  where the infeed belt delivers the item: lateral offset U(+-infeed.spawn_y), yaw U(+-infeed.yaw_deg); the photo-eye
+    stop adds the belt's run-out
+R2  product kind PLATE / VASE (decides carton and strategy), mass, fixed eccentric centre of mass, the crease rest
+    angles the carton flaps take after being folded (board variation)
+F1  collaborative-station collision: an operator refilling the EPE bins bumps one forearm (random arm, random
+    horizontal direction, 40-80 N for 0.1-0.3 s). Onset: mostly in the pinch phase (accumulated two-pad pinch time),
+    otherwise anywhere in the run. Slipping, dropping and hitting the carton are consequences of the dynamics.
+F2  GigE Vision transport faults, Gilbert-Elliott chain per frame; BAD = whole frame lost | lost packets (black runs of
+    pixels inside the frame); scripted blackouts for the WAIT_SENSOR test
 """
-import cv2
 import numpy as np
+
+KINDS = ("PLATE", "VASE")
 
 
 def sample_episode(cfg, rng):
-    inf = cfg["infeed"]
-    size = rng.choice(["S", "M"])
-    hx, hy, hz = cfg["items"][size]["half"]
-    for _ in range(1000):
-        x = rng.uniform(*inf["x"]); y = rng.uniform(*inf["y"])
-        yaw = np.radians(rng.uniform(-inf["yaw_deg"], inf["yaw_deg"]))
-        c, s = np.cos(yaw), np.sin(yaw)
-        ex = abs(c) * hx + abs(s) * hy
-        ok = x - ex >= cfg["table"]["edge_x"] + 0.003
-        if ok:
-            break
+    kind = str(rng.choice(KINDS))
+    inf, it, cr = cfg["infeed"], cfg["items"][kind], cfg["cartons"]["crease"]
+    r, a = rng.uniform(0, it["com_offset"]), rng.uniform(0, 2 * np.pi)
+    rest = {}
+    for c in "AB":
+        for sx in (-1, 1):
+            rest[f"carton{c}_majorj{sx}"] = float(rng.uniform(*cr["major_rest_deg"]))
+        for sy in (-1, 1):
+            rest[f"carton{c}_minorj{sy}"] = float(rng.uniform(*cr["minor_rest_deg"]))
     return dict(
-        size=str(size), pos=[float(x), float(y), float(hz)], yaw=float(yaw),
-        sku_up=bool(rng.random() < 0.5),
-        ballast_mass=float(rng.uniform(0.6, 1.0)),
-        ballast_frac=float(rng.uniform(-0.3, 0.3)),     # initial offset / half-length
+        kind=kind,
+        spawn=[float(inf["spawn_x"]), float(rng.uniform(-inf["spawn_y"], inf["spawn_y"]))],
+        yaw_deg=float(rng.uniform(-inf["yaw_deg"], inf["yaw_deg"])),
+        mass=float(rng.uniform(*it["mass"])),
+        com=[float(r * np.cos(a)), float(r * np.sin(a))],
+        crease_rest_deg=rest,
     )
 
 
 class FaultModel:
     """F1 + F2 state. `step_cam` is called per rendered frame, `f1_update` per control step."""
 
-    def __init__(self, rng, enable_f1=True, enable_f2=True, hold_window=(0.5, 12.0),
-                 p_gb=0.12, p_bg=0.45):
+    def __init__(self, rng, enable_f1, enable_f2, f1, f2):
         self.rng = rng
         self.enable_f1, self.enable_f2 = enable_f1, enable_f2
         self.events = []        # (t, name, params)
-        # F1
-        self.f1_delay = rng.uniform(*hold_window)
-        self.f1_side = "both"          # common-mode fault; "left" / "right" (single gripper) only for experiments
-        self.f1_dur = float(rng.uniform(3.0, 4.5))
+        # F1: everything is drawn at construction, so a seed fixes the fault whatever the controller does
+        self.f1_side = str(rng.choice(["left", "right"]))
+        phi = rng.uniform(0, 2 * np.pi)
+        self.f1_force = float(rng.uniform(*f1["force"])) * np.array([np.cos(phi), np.sin(phi), 0.0])
+        self.f1_dur = float(rng.uniform(*f1["duration"]))
+        self.f1_by_hold = bool(rng.random() < f1["p_hold"])
+        self.f1_at = float(rng.uniform(*(f1["hold_window"] if self.f1_by_hold else f1["abs_window"])))
         self.f1_state = "armed"        # armed -> active -> done
         self.f1_t0 = None
-        self.f1_repeat = 0             # failure-case experiment: re-arm F1 this many more times after it ends (supply keeps failing)
         self.hold_time = 0.0
         # F2
-        self.p_gb, self.p_bg = p_gb, p_bg
+        self.f2 = f2
         self.bad = False
         self.armed_cam = False
-        self.mode = None
-        self.persistent_bad = False    # for the failure-case experiment
-        self.blackouts = []            # [(t0, t1)] camera completely down (cable / driver outage), for the WAIT_SENSOR test
+        self.persistent_bad = False    # failure-case experiment
+        self.blackouts = []            # [(t0, t1)] camera completely down
         self._blackout_on = False
 
     def log(self, t, name, **kw):
         self.events.append((float(t), name, kw))
 
     # ---- F1 ----
-    def f1_update(self, t, dt, holding):
-        """holding: world-side truth that both grippers carry the item. Returns state."""
+    def f1_update(self, t, dt, pinching):
+        """pinching: grippers whose two pads both touch the item (environment truth). Returns 'start' | 'end' | None."""
         if not self.enable_f1:
             return None
         if self.f1_state == "armed":
-            if holding:
-                self.hold_time += dt
-                if self.hold_time >= self.f1_delay:
-                    self.f1_state, self.f1_t0 = "active", t
-                    self.log(t, "F1_grip_loss", side=self.f1_side, duration=self.f1_dur)
-                    return "start"
-        elif self.f1_state == "active" and t - self.f1_t0 > self.f1_dur:
+            if self.f1_by_hold:
+                self.hold_time += dt * bool(pinching)
+                due = self.hold_time >= self.f1_at
+            else:
+                due = t >= self.f1_at
+            if due:
+                self.f1_state, self.f1_t0 = "active", t
+                self.log(t, "F1_collision", side=self.f1_side, force=self.f1_force.round(1).tolist(),
+                         duration=self.f1_dur, pinching=list(pinching))
+                return "start"
+        elif self.f1_state == "active" and t - self.f1_t0 >= self.f1_dur:
             self.f1_state = "done"
             self.log(t, "F1_end")
-            if self.f1_repeat > 0:                  # the supply browns out again soon after the next grasp
-                self.f1_repeat -= 1
-                self.f1_state, self.hold_time = "armed", 0.0
-                self.f1_delay, self.f1_dur = float(self.rng.uniform(2.5, 3.5)), float(self.rng.uniform(3.0, 4.5))
             return "end"
         return None
 
+    def f1_wrench(self):
+        """External force (N) on the forearm of f1_side right now."""
+        return self.f1_force if self.f1_state == "active" else None
+
     # ---- F2 ----
-    def step_cam(self, t, rng=None):
+    def step_cam(self, t, n_pixels):
         """Advance the Gilbert-Elliott chain for one frame. Returns None or (mode, params)."""
         out = self.enable_f2 and any(a <= t < b for a, b in self.blackouts)
         if out != self._blackout_on:
@@ -92,27 +99,32 @@ class FaultModel:
         if out:
             return "drop", {}
         if not (self.enable_f2 and self.armed_cam):
-            if self.bad:
-                self.bad = False
+            self.bad = False
             return None
+        f2 = self.f2
         if self.persistent_bad:
             self.bad = True
         elif self.bad:
-            self.bad = self.rng.random() > self.p_bg
+            self.bad = self.rng.random() > f2["p_bg"]
         else:
-            self.bad = self.rng.random() < self.p_gb
+            self.bad = self.rng.random() < f2["p_gb"]
         if not self.bad:
             return None
-        self.mode = str(self.rng.choice(["drop", "jitter", "misread"]))
-        params = {}
-        if self.mode == "jitter":
-            params = dict(shift=self.rng.normal(0, 6.0, 2).tolist(), rot=float(self.rng.normal(0, 1.5)))
-        self.log(t, "F2_" + self.mode, **params)
-        return self.mode, params
+        if self.rng.random() < f2["p_drop"]:
+            self.log(t, "F2_drop")
+            return "drop", {}
+        n = int(self.rng.integers(f2["n_lost"][0], f2["n_lost"][1] + 1))
+        params = dict(starts=self.rng.integers(0, n_pixels, n).tolist(), packet_px=int(f2["packet_px"]))
+        self.log(t, "F2_loss", n_packets=n)
+        return "loss", params
 
 
-def apply_jitter(img, params):
+def apply_fault_image(img, mode, params):
+    """Image-side part of an F2 frame fault: lost packets leave black runs (raster order) in the frame."""
+    if mode != "loss":
+        return img
     h, w = img.shape[:2]
-    M = cv2.getRotationMatrix2D((w / 2, h / 2), params["rot"], 1.0)
-    M[:, 2] += params["shift"]
-    return cv2.warpAffine(img, M, (w, h), borderValue=(128, 128, 128))
+    flat = img.reshape(h * w, -1).copy()
+    for s0 in params["starts"]:
+        flat[s0:s0 + params["packet_px"]] = 0
+    return flat.reshape(img.shape)

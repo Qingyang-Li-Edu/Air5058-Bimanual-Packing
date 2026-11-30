@@ -4,7 +4,7 @@ Two UR5e arms with Robotiq 2F-85 grippers pack a randomly placed flat item into 
 slide-to-edge → edge pinch + hanging lift + SKU scan → tilt-in → void-fill pad → flap closing → push to the sealer.
 Model-based: finite-state skills + mink differential IK + F/T admittance, vision only (ArUco + Kalman filter).
 
-- Design (as implemented): [PLAN.md](PLAN.md)
+- Design (v1 refactor plan): [PLAN_v1.md](PLAN_v1.md); v0.5 design is in git tag `v0.5`
 - Status, decisions, measured results: [PROGRESS.md](PROGRESS.md)
 - Course requirements: [requirements.md](requirements.md)
 
@@ -47,7 +47,7 @@ fsm/                  skills for each step (generators), task FSM + fault monito
 viz/                  run recorder (HUD video, .npz log) and report figures
 main.py               end-to-end demo of one episode
 eval/ground_truth.py  the only module that reads object ground truth (scoring and plots)
-experiments/          batch runner, automatic result records, debugging probes; archive/ = old spikes
+experiments/          batch runner, automatic result records, debugging probes
 tests/                ground-truth isolation and scene tests
 ```
 

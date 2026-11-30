@@ -1,0 +1,26 @@
+peak contact force / item weight, per smoothing window; criterion: 10 ms < g_crack = 7.0
+item   surface   drop      2ms      5ms     10ms     20ms
+PLATE  bench    0.2cm     12.2      6.3      3.1      2.0
+PLATE  bench    1.0cm     30.3     15.2      6.1      3.3
+PLATE  bench    3.0cm     45.3     22.6      9.1      4.9
+PLATE  bench    5.0cm     52.4     26.2     11.1      6.0
+PLATE  bench   10.0cm     75.7     37.9     15.1      8.1
+PLATE  bench   16.0cm     98.7     49.4     19.7      9.9
+PLATE  epe      0.2cm      5.2      3.8      2.3      1.8
+PLATE  epe      1.0cm     15.1      9.4      4.7      3.1
+PLATE  epe      3.0cm     21.6     14.2      7.3      4.8
+PLATE  epe      5.0cm     22.3     16.6      9.1      6.0
+PLATE  epe     10.0cm     33.2     24.3     13.9      8.2
+PLATE  epe     16.0cm     48.0     31.4     19.1     10.2
+VASE   bench    0.2cm     12.2      6.3      3.1      2.0
+VASE   bench    1.0cm     30.3     15.2      6.1      3.3
+VASE   bench    3.0cm     45.3     22.6      9.1      4.9
+VASE   bench    5.0cm     52.4     26.2     11.1      6.0
+VASE   bench   10.0cm     75.7     37.9     15.1      8.1
+VASE   bench   16.0cm     98.7     49.4     19.7      9.9
+VASE   epe      0.2cm      8.6      5.2      2.7      1.9
+VASE   epe      1.0cm     22.5     12.0      5.4      3.2
+VASE   epe      3.0cm     33.1     18.2      8.2      4.8
+VASE   epe      5.0cm     36.6     21.6     10.0      5.9
+VASE   epe     10.0cm     53.6     30.9     14.0      8.0
+VASE   epe     16.0cm     72.6     39.5     17.6     10.0

@@ -24,11 +24,40 @@ def movej(ctx, qgoal, T=2.0):
     ctx.last_movej_err = {s: np.abs(np.asarray(qgoal[s]) - ctx.ac.pkt.q[s]).max() for s in qgoal}
 
 
-def move_to(ctx, targets, T=None):
-    """Plan IK to Cartesian targets {side: SE3}, then joint-space move."""
-    q = ctx.ac.plan_q(targets)
+def move_to(ctx, targets, T=None, seeds=None, via_home=True, flip_ok=True, order=None):
+    """Static IK to Cartesian targets {side: SE3} (collision limits on), then a joint-space move. A straight joint-space
+    line that comes within 3 mm of a collision geometry is routed through the ready posture (the arms' safe waypoint),
+    if both legs are clear; otherwise the move is refused."""
+    q = ctx.ac.solve(targets, seeds, flip_ok=flip_ok)
     if q is None:
         raise MotionFailed(f"IK failed for {list(targets)}")
+    if order:                                   # one arm after the other: two arms swinging between very different
+        for side in order:                      # postures at once can pass through each other
+            if ctx.ac.path_clear({side: q[side]}):
+                yield from movej(ctx, {side: q[side]}, T or 3.0)
+                continue
+            # direct joint path blocked: lift the hand straight up, swing to the target raised by 0.25 m (clear of every
+            # flap) in joint space, then a Cartesian (collision-limited differential IK) descent onto the target. The
+            # whole route is planned and checked before anything moves.
+            from sim.scene_builder import HOME_Q
+            now = ctx.ac.tcp(side)
+            up = mink.SE3.from_rotation_and_translation(now.rotation(), now.translation() + [0, 0, 0.12])
+            q_up = ctx.ac.solve({side: up}, [{side: ctx.pkt.q[side]}], flip_ok=False)
+            T_hi = mink.SE3.from_rotation_and_translation(targets[side].rotation(), targets[side].translation() + [0, 0, 0.25])
+            q_hi = ctx.ac.solve({side: T_hi}, [{side: q[side]}, {side: np.array(HOME_Q)}], flip_ok=False)
+            if (q_up is None or q_hi is None or not ctx.ac.path_clear({side: q_up[side]})
+                    or not ctx.ac.path_clear({side: q_hi[side]}, {side: q_up[side]})):
+                raise MotionFailed(f"joint-space path of the {side} arm is not collision free (also not from above)")
+            yield from movel(ctx, {side: up}, vmax=0.10, flip_ok=False)
+            yield from movej(ctx, {side: q_hi[side]}, T or 3.0)
+            yield from movel(ctx, {side: targets[side]}, vmax=0.10, flip_ok=False)
+        return
+    if ctx.ac.clearance(q) < 0.003:
+        from sim.scene_builder import HOME_Q
+        qh = {s: np.array(HOME_Q) for s in q}
+        if not via_home or ctx.ac.clearance(qh) < 0.003 or ctx.ac.clearance(q, qh) < 0.003:
+            raise MotionFailed(f"joint-space path to {list(targets)} is not collision free")
+        yield from movej(ctx, qh, 2.5)
     if T is None:
         T = max(duration_for(ctx.ac.tcp(s), targets[s], vmax=0.5, wmax=1.2, tmin=1.0) for s in targets)
     yield from movej(ctx, q, T)
@@ -43,10 +72,11 @@ def nearest_variant(cur, target):
     return f if ang(f) < ang(target) else target
 
 
-def movel(ctx, targets, T=None, vmax=0.2, per_tick=None):
+def movel(ctx, targets, T=None, vmax=0.2, per_tick=None, flip_ok=True):
     """Cartesian straight-line (SLERP) move with differential IK; bimanual sides share one time base.
     per_tick(t) -> optional dict of extra offsets added to targets (e.g. admittance)."""
-    targets = {s: nearest_variant(ctx.ac.tcp(s), targets[s]) for s in targets}
+    if flip_ok:
+        targets = {s: nearest_variant(ctx.ac.tcp(s), targets[s]) for s in targets}
     if T is None:
         T = max(duration_for(ctx.ac.tcp(s), targets[s], vmax=vmax) for s in targets)
     segs = {s: Segment(ctx.ac.tcp(s), targets[s], T) for s in targets}

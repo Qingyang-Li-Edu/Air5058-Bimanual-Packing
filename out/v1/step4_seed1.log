@@ -1,0 +1,4 @@
+snapshot loaded: after_insert (t=124.1 s)
+kind PLATE estimator: PLATE pose [ 0.376 -0.    -0.094]
+  GT: top cushion A rel. carton [-0.006 -0.005  0.142] inside=True  carton y=0.005
+snapshot saved: out/v1/snap_after_step4.pkl (t=160.1 s)

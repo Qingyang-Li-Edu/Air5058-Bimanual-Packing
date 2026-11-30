@@ -1,36 +1,132 @@
-# Layout numbers recorded by the S0 spike (world: z=0 is the table top, +x away from robots)
+# v1.0 cell layout (single source of numbers). World: z=0 is the table top, +x points away from the robots,
+# left arm at +y. See PLAN_v1.md section 2.
 dt: 0.002
+
 arms:
   base_x: -0.22
-  base_y: 0.25        # left arm at +y, right arm at -y (bases yawed 180deg so pan=0 faces +x)
-  base_z: -0.20       # pedestal top slightly below the table top
-table:
-  edge_x: 0.30        # robot-side edge
-  length: 0.85
-  width: 1.4
+  base_y: 0.25            # left arm at +y, right arm at -y (bases yawed 180 deg so pan=0 faces +x)
+  base_z: -0.08
+
+table:                    # packing bench; its robot-side edge is the slide-to-edge datum
+  edge_x: 0.34
+  length: 0.70
+  width: 1.10
+
+infeed:                   # powered infeed belt flush with the table top, conveys toward -x
+  x: [0.36, 0.90]
+  y_half: 0.15
+  speed: 0.10             # m/s
+  eye_x: 0.39             # photo-eye beam: the belt stops when the item's leading edge breaks it
+  spawn_x: 0.66           # item centre when it is put on the belt
+  spawn_y: 0.03           # +- uniform
+  yaw_deg: 12             # +- uniform (belt side guides limit the skew)
+  mu: 0.4                 # belt traction on ceramic
+
 camera:
-  pos: [0.35, 0.0, 1.15]
-  fovy: 45
+  pos: [0.28, 0.0, 1.35]
+  fovy: 55
   width: 640
   height: 480
-scanner:
-  pos: [0.0, 0.0, 0.16]    # presentation scanner between the arm bases, looks +x
-infeed:
-  x: [0.40, 0.50]
-  y: [-0.06, 0.06]
-  yaw_deg: 12
+
 items:
-  S: {half: [0.075, 0.115, 0.0275], sku: 20}
-  M: {half: [0.09, 0.14, 0.03], sku: 21}
-conveyor:               # lowered case conveyor in the robot-side well (between pedestals and table)
-  z: -0.40
-  x: [-0.04, 0.29]
-  y_half: 0.75
-  lane_y: 0.37          # outbound lane centre (|y|), case sealer there: a 9 cm transfer from the nest (the arm on the far side must still reach it)
-cartons:
-  clearance: 0.06       # total (x and y) inner clearance beyond the item
-  major_open_deg: 125   # majors held open outward by the station flap holders (clear of the grippers during the tilt)
-  nest: {height: 0.045, gap: 0.006, t: 0.012}   # side guides + pop-up stop gate at each packing station
-  A: {center: [0.15, -0.28], size: S, id: 30, riser: 0.05}
-  B: {center: [0.12, 0.28], size: M, id: 31}
-pad_dispenser: [0.45, 0.40]   # |y|; one dispenser per arm side
+  PLATE:                  # brittle glazed plate, long side along y on the belt
+    size: [0.16, 0.22, 0.018]
+    mass: [0.6, 0.9]
+    com_offset: 0.015     # max in-plane CoM offset (fixed per item)
+    mu: 0.5
+  VASE:                   # porcelain vase with a neck
+    base_r: 0.036
+    belly_r: 0.049
+    belly_z: [0.010, 0.106]
+    neck_r: 0.022
+    neck_z: [0.095, 0.150]
+    lip_r: 0.026
+    height: 0.160
+    mass: [0.4, 0.7]
+    com_offset: 0.012
+    mu: 0.25              # glaze
+
+line:                     # carton line along +y (one way)
+  x: 0.14                 # centre line
+  z: -0.16                # roller / belt surface
+  belt_x: [0.03, 0.25]
+  y: [-0.80, 0.90]
+  speed: 0.08             # m/s, all powered segments
+  mu: 0.5                 # belt / roller traction on board
+  feed_y: -0.80           # case erector output (a requested carton enters the line here)
+  pre_y: -0.55            # pre-station: the carton waits against a stop for the right arm's bottom cushion while the
+                          # left/right arms are free to pick the product (the open carton must not be in their way)
+  nest_y: 0.0             # packing station centre
+  out_y: 0.18             # continuous powered outbound rollers from here
+  rail_y: [0.36, 0.72]    # top flap hold-down rails; the lead-in (from y=0.30) starts beyond the front minor flap held open
+                          # at 140 deg (reaches y=0.21 for carton A) so a carton at the station never touches it
+  rail_lead: 0.06         # length of the inclined lead-in in front of rail_y[0]
+  sealer_y: 0.65          # far enough that the left wrist, folding the +y minor, does not reach the gantry beam
+  exit_y: 0.85
+  guide: {height: 0.045, gap: 0.006, t: 0.012}
+  tray_x: [0.25, 0.34]    # catch tray between the line and the bench edge
+
+cartons:                  # RSC (FEFCO 0201): majors on the +-x walls (seam along the flow), minors on the +-y ends
+  board: 0.004
+  mu: 0.45                # corrugated board, inside and outside
+  A: {inner: [0.15, 0.30, 0.175], item: PLATE, parked: [0.42, -0.75]}
+  B: {inner: [0.16, 0.22, 0.175], item: VASE, parked: [0.42, -1.07]}
+  holder_deg: 150         # the erector's flap holders (vacuum cups on the majors, ploughs on the minors) keep the flaps
+  minor_holder_deg: 140   # open outward at these angles from the erector to the station, so the tools can enter the carton
+  crease:                 # environment-side semi-plastic crease model (sim/world.py)
+    k: 0.15               # N m / rad
+    friction: 0.01        # N m
+    rest0_deg: 90         # board memory of an unfolded flap (coplanar with its wall)
+    yield_deg: 15         # folding below this angle yields the crease ...
+    major_rest_deg: [25, 35]   # ... and the rest angle drops to this (random per flap)
+    minor_rest_deg: [15, 20]
+
+cushions:                 # EPE inserts with a finger-hole grasp web; bottoms in the right bins, tops in the left bins
+  thickness: 0.03
+  # grasp web: two finger pockets either side of a 40 mm foam web. Each web sits where the closed gripper's footprint
+  # (76 mm across its jaws' plane, ~110 mm along the closing axis) clears the carton walls and the product cut-out:
+  # web centre (x, y) in the insert frame (= carton frame once placed) and the jaw closing axis
+  web: {half: 0.020, pocket: 0.022, len: 0.026, depth: 0.022,
+        A: {bottom: [-0.026, 0.0], top: [-0.026, 0.0], close: y},
+        B: {bottom: [0.0, -0.065], top: [0.0, 0.065], close: x}}
+  bins:                   # (x, y, yaw_deg) of each insert in its bin: bottoms at -y (right arm, pre-station), tops at +y
+    A: {bottom: [0.48, -0.28, 90], top: [0.48, 0.28, 90]}      # (left arm, station); yaws turn every web toward the robot
+    B: {bottom: [0.48, -0.45, -90], top: [0.48, 0.45, 90]}
+  solref: [0.02, 1.0]     # soft, well-damped foam contact
+  solimp: [0.5, 0.95, 0.006, 0.5, 2]
+
+crack:                    # item_intact criterion (eval only); calibrated by experiments/calibrate_crack.py
+  window: 0.010           # s, moving-average window of the contact force on the item
+  # peak (windowed contact force) / (m g) must stay below g_crack. Calibrated so that both products survive a gentle
+  # set-down and a 1 cm release onto their EPE insert (2.3-5.4) but break when dropped 3 cm onto the bench (9.0)
+  g_crack: 7.0
+
+faults:
+  f1:                     # collaborative-station collision: an operator refilling the EPE bins bumps an arm's forearm
+    force: [40, 80]       # N, horizontal, random direction (calibrated: experiments/calibrate_faults.py)
+    duration: [0.1, 0.3]  # s
+    p_hold: 0.8           # share of onsets scheduled in the pinch phase (accumulated two-pad pinch time) ...
+    hold_window: [1.0, 15.0]   # ... uniform over this many pinched seconds; the rest ...
+    abs_window: [2.0, 120.0]   # ... uniform over the run time, whatever the arms are doing
+  f2:                     # GigE Vision transport faults (Gilbert-Elliott chain per frame)
+    p_gb: 0.12
+    p_bg: 0.45
+    p_drop: 0.4           # BAD frame is lost entirely; otherwise packets are lost inside it
+    packet_px: 8000       # 8 kB jumbo packet of a mono camera = 8000 pixels = 12.5 image rows; a lost packet is a black run
+    n_lost: [1, 4]
+
+taught:                   # taught points of the cell program (joint seeds found offline by experiments/teach_plate.py)
+  plate_pinch:            # both arms: edge pinch of the overhanging plate, approach yaw psi = 20 deg (fan in); the same branch
+    left: [-0.6878, -1.2218, 2.4831, -1.2613, 1.2321, -4.7124]     # carries the plate through lift and the 90 deg pitch
+    right: [-0.2494, -1.2218, 2.4831, -1.2613, 0.9723, -4.7124]
+  vase_grasp:             # left: neck pinch from above, right: closed fingertips against the belly from -y
+    left: [-0.5531, -1.06, 1.2472, -1.758, -1.5708, -2.1239]
+    right: [-0.3058, -0.7331, 1.2895, -0.5627, -0.3051, -4.7064]
+
+fold:                     # flap-folding postures (experiments/teach_fold.py): tool tilt about the hinge and the IK seed
+  A:                      # of the first sweep pose, per carton type; majors: LF = left hand far wall, LN = left hand near wall
+    minors: {tilt: 30, left: [0.054, -1.5707, 2.3882, -2.2965, -2.6089, 4.8188], right: [-0.7624, -0.8168, 2.0141, -0.501, -0.894, 2.6593]}
+    majors: {assign: LF, tilt: 0, order: [right, left], left: [-0.416, -0.5457, 0.8571, -0.3114, -1.9868, -3.1416], right: [0.7437, -1.9009, 2.7786, -0.8776, 2.3145, 0.0]}
+  B:
+    minors: {tilt: 20, left: [0.0089, -1.4471, 2.4561, -2.5552, -2.7924, -1.5446], right: [-0.7197, -0.9773, 2.0941, -0.6122, -0.786, 2.7695]}
+    majors: {assign: LN, tilt: 0, left: [-2.3899, -1.8059, 2.7137, -0.9077, -0.8191, 0.0], right: [0.0824, -0.519, 0.7936, -0.2746, -1.4884, -3.1416]}

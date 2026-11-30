@@ -1,5 +1,6 @@
 """Dual-arm differential IK with mink on a robot-only model (no object bodies)."""
 import mink
+import mujoco
 import numpy as np
 
 ARM_JOINTS = ["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint",
@@ -32,19 +33,46 @@ def _subtree(model, root):
     return ids
 
 
+def driver_for_gap(gap):
+    """2F-85 driver joint angle at which the pads are `gap` (m) apart (inverse of the linkage's measured map)."""
+    return float(np.clip((0.0467 - (gap + 0.008) / 2) / 0.053, 0.0, 0.8))
+
+
+def _gripper_table(model, n=12):
+    """Gripper linkage joint angles vs. driver angle, from closing the robot-only model's left gripper on nothing."""
+    d = mujoco.MjData(model)
+    jl = [j for j in range(model.njnt) if model.joint(j).name.startswith("left/g_")]
+    act = model.actuator("left/g_fingers_actuator").id
+    drv, rows = [], []
+    for u in np.linspace(0, 255, n):
+        d.ctrl[act] = u
+        for _ in range(400):
+            mujoco.mj_step(model, d)
+        drv.append(d.joint("left/g_right_driver_joint").qpos[0])
+        rows.append([d.qpos[model.jnt_qposadr[j]] for j in jl])
+    order = np.argsort(drv)
+    return np.asarray(drv)[order], np.asarray(rows)[order]
+
+
 class DualArmIK:
     def __init__(self, model, dt=0.02, collisions=True):
         self.model = model
         self.dt = dt
         # sensible joint windows (a cell would configure these in the controller; avoids flipped postures)
         win = {"shoulder_pan_joint": (-3.0, 3.0), "shoulder_lift_joint": (-3.3, -0.1), "elbow_joint": (0.1, 3.1),
-               "wrist_1_joint": (-5.6, 1.0), "wrist_2_joint": (-3.0, -0.2), "wrist_3_joint": (-6.2, 1.0)}
+               "wrist_1_joint": (-5.6, 2.2), "wrist_2_joint": (-3.0, 3.0), "wrist_3_joint": (-6.2, 6.2)}
         for sd in SIDES:
             for j, (lo, hi) in win.items():
                 model.jnt_range[model.joint(f"{sd}/{j}").id] = [lo, hi]
         self.cfg = mink.Configuration(model)
+        self._kin = mujoco.MjData(model)             # scratch state for clearance / tool-model queries
+        self._grip_table = _gripper_table(model)
         self.jnames = {s: [f"{s}/{j}" for j in ARM_JOINTS] for s in SIDES}
         self.qadr = {s: [model.joint(j).qposadr[0] for j in self.jnames[s]] for s in SIDES}
+        gj = {s: [j for j in range(model.njnt) if model.joint(j).name.startswith(f"{s}/g_")] for s in SIDES}
+        self._grip_adr = {s: [model.jnt_qposadr[j] for j in gj[s]] for s in SIDES}
+        self._grip_rng = {s: [model.jnt_range[j] if model.jnt_limited[j] else (-np.inf, np.inf) for j in gj[s]]
+                          for s in SIDES}
         self.tasks = {s: mink.FrameTask(f"{s}/tcp", "site", position_cost=1.0, orientation_cost=0.5,
                                         lm_damping=1e-3) for s in SIDES}
         self.posture = mink.PostureTask(model, cost=1e-3)
@@ -62,30 +90,51 @@ class DualArmIK:
         if collisions:
             arm = {s: _subtree(model, model.body(f"{s}/base").id) for s in SIDES}
             grip = {s: _subtree(model, model.body(f"{s}/g_base_mount").id) for s in SIDES}
-            self._links = {s: arm[s] - grip[s] for s in SIDES}
-            self._gl = {s: _geoms_of(model, arm[s]) for s in SIDES}
-            self.set_target_carton(None)
+            self._links = {s: _geoms_of(model, arm[s] - grip[s]) for s in SIDES}
+            self._grip = {s: _geoms_of(model, grip[s]) for s in SIDES}
+            static = [g for g in range(model.ngeom) if model.geom_bodyid[g] == 0 and model.geom_contype[g] > 0
+                      and model.geom(g).name not in ("floor",) and not model.geom(g).name.startswith("keepout")]
+            touch = ("table", "bin_", "belt_infeed")          # surfaces the fingers work on or right next to
+            self._static_links = {s: [g for g in static if model.geom(g).name != f"ped_{s}"] for s in SIDES}
+            self._static_grip = [g for g in static if not model.geom(g).name.startswith(touch)]
+            self.set_carton(None)
 
-    def set_target_carton(self, target):
-        """Keep-out volumes: the non-target carton blocks the whole arm; the target carton only blocks the links
-        (the gripper and item must enter it). 'AB': both block the whole arm; 'links': both block the links only."""
+    def set_carton(self, carton, state="open", gripper_inside=False):
+        """Collision limits: arm-arm, arm links vs the static cell, grippers vs the static cell except the surfaces
+        they work on, and the keep-out volumes of carton `carton` ('A' | 'B' | None) standing at the packing station
+        in `state` ('open' | 'flaps_standing' | 'majors_standing' | 'majors_folded'). The walls keep every arm geom out; the open flaps
+        keep the links out, and the gripper too unless gripper_inside (folding: the fingers push the flaps)."""
         if not self.collisions:
             return
         m = self.model
-        table = [m.geom("table").id]
-        pairs = [(self._gl["left"], self._gl["right"]),
-                 (_geoms_of(m, self._links["left"]), table), (_geoms_of(m, self._links["right"]), table)]
-        if target and getattr(self, 'grip_table', False):   # gripper bodies must also stay off the table edge while working inside the well
-            grips = {s_: set(self._gl[s_]) - set(_geoms_of(m, self._links[s_])) for s_ in SIDES}
-            pairs += [(sorted(grips[s_]), table) for s_ in SIDES]
-        for nm in (("A", "B") if target else ()):  # target 'AB': both cartons block the whole arm
-            gid = [m.geom(g).id for g in (f"keepout{nm}", f"keepout{nm}_m-1", f"keepout{nm}_m1")]
-            if target == "links" or (nm == target and target != "AB"):   # 'links': both cartons block the links only
-                pairs += [(_geoms_of(m, self._links[s]), gid) for s in SIDES]
-            else:
-                pairs += [(self._gl[s], gid) for s in SIDES]
+        pairs = [(self._links["left"] + self._grip["left"], self._links["right"] + self._grip["right"])]
+        for s in SIDES:
+            pairs += [(self._links[s], self._static_links[s]), (self._grip[s], self._static_grip)]
+        if carton:
+            names = [f"keepout{carton}_w{a}{k}" for a in "xy" for k in (-1, 1)]
+            if state == "open":                              # flaps held open outward by the holders
+                names += [f"keepout{carton}_maj{k}" for k in (-1, 1)] + [f"keepout{carton}_min{k}" for k in (-1, 1)]
+            elif state == "flaps_standing":                  # holders retracted: all four flaps vertical
+                names += [f"keepout{carton}_maj90{k}" for k in (-1, 1)] + [f"keepout{carton}_min90{k}" for k in (-1, 1)]
+            elif state == "majors_standing":                 # minors folded flat, majors still vertical
+                names += [f"keepout{carton}_maj90{k}" for k in (-1, 1)]
+            walls, flaps = [m.geom(n).id for n in names[:4]], [m.geom(n).id for n in names[4:]]
+            for s in SIDES:
+                pairs.append((self._links[s] + self._grip[s], walls))
+                if flaps:
+                    pairs.append((self._links[s] if gripper_inside else self._links[s] + self._grip[s], flaps))
+        self.pairs = pairs
         self.limits = self.base_limits + [mink.CollisionAvoidanceLimit(
             m, geom_pairs=pairs, minimum_distance_from_collisions=0.004, collision_detection_distance=0.08)]
+
+    def set_grip(self, side, driver):
+        """Put the gripper linkage of `side` at the measured driver angle (0 open .. 0.8 closed), so collision limits
+        see the fingers as they are (an open 2F-85 is 85 mm wide, one closed on a 40 mm web much narrower)."""
+        drv, rows = self._grip_table
+        q = self.cfg.q.copy()
+        for k, (a, (lo, hi)) in enumerate(zip(self._grip_adr[side], self._grip_rng[side])):
+            q[a] = np.clip(np.interp(driver, drv, rows[:, k]), lo + 1e-4, hi - 1e-4)
+        self.cfg.update(q)
 
     def set_q(self, q_full):
         self.cfg.update(q_full)
@@ -137,3 +186,33 @@ class DualArmIK:
                 q = self.cfg.q[self.model.jnt_qposadr[jid]]
                 m = min(m, q - lo, hi - q)
         return np.degrees(m)
+
+    # ---- kinematic queries on the robot-only model ----
+    def _pose_kin(self, q):
+        self._kin.qpos[:] = q
+        mujoco.mj_kinematics(self.model, self._kin)
+
+    def min_distance(self, q=None, moving=None, owner=None, pairs=None):
+        """Smallest distance (m) over the collision-limit pairs at joint vector q (default: the current one). With
+        `moving` (arm sides) and `owner` (geom -> side) only pairs with a geom of a moving arm are counted."""
+        self._pose_kin(self.cfg.q if q is None else q)
+        ft, best = np.zeros(6), np.inf
+        for ga, gb in (pairs or self.pairs):
+            for a in ga:
+                oa = owner(a) if owner else None
+                for b in gb:
+                    if moving is not None and oa not in moving and owner(b) not in moving:
+                        continue
+                    best = min(best, mujoco.mj_geomDistance(self.model, self._kin, a, b, 0.05, ft))
+        return best
+
+    def tool_model(self, side="left"):
+        """Mass (kg) and centre of mass (flange frame) of the gripper."""
+        m, d = self.model, self._kin
+        self._pose_kin(self.cfg.q)
+        ids = [b for b in range(m.nbody) if m.body(b).name.startswith(f"{side}/g_")]
+        mass = sum(m.body_mass[b] for b in ids)
+        mujoco.mj_comPos(m, d)
+        com = sum(m.body_mass[b] * d.xipos[b] for b in ids) / mass
+        ft = m.site(f"{side}/ft").id
+        return mass, d.site_xmat[ft].reshape(3, 3).T @ (com - d.site_xpos[ft])

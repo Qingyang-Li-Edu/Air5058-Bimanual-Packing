@@ -1,6 +1,10 @@
-"""Shared context for skills: latest SensorPacket, arm controller, estimator, event log."""
+"""Shared context for skills: latest SensorPacket, arm controller, estimator, event log, and the drive loop."""
 from control.arm_ctrl import ArmCtrl
 from sim.scene_builder import load_cfg
+
+HAND_X = 0.18          # hands this far forward of the robots can already be seen at the belt edge of the image
+HAND_Y = 0.20           # a hand lower than HAND_Z and closer than this to the belt centre line hides / mimics the product
+HAND_Z = 0.40
 
 
 class Ctx:
@@ -11,28 +15,31 @@ class Ctx:
         self.est = est
         self.pkt = None
         self.step_name = "INIT"
-        self.uncertainty = ""           # HUD: Uncertainty Triggered
+        self.state = "INIT"             # task FSM state (HUD)
         self.events = []
         self.t = 0.0
-        self.edge_x = self.cfg["table"]["edge_x"]
-        self.probe = None               # optional dev hook (evaluation only)
-        self.probes = {}
         self.last_frame_t = 0.0         # time of the last overhead frame that arrived (camera dropout detection)
-        self.hold_armed = False         # both jaws are expected to be clamped on the item (drop monitor armed)
-        self.state = "INIT"             # task FSM state (HUD)
+        self.last_img = None
+        self.paused = None
+        self.hold_armed = False         # the product is expected to be clamped (drop / slip monitor armed)
+        self.kind = None                # product kind decided by the estimator's vote
+        self.held = {}                  # side -> pose of the held object in that gripper's TCP frame
+        self.hook = None                # development hook: called with a label at selected moments (never feeds the controller)
 
     def update(self, pkt):
         self.pkt = pkt
         self.t = pkt.t
         if pkt.overhead is not None:
             self.last_frame_t = pkt.t
+            self.last_img = pkt.overhead
         self.ac.update(pkt)
         if self.est is not None:
-            self.est.update(pkt, self.ac)
-
-    def mark(self, name):
-        if self.probe is not None:
-            self.probes[name] = self.probe()
+            over = any(self.ac.tcp(sd).translation()[0] > HAND_X and abs(self.ac.tcp(sd).translation()[1]) < HAND_Y
+                       and self.ac.tcp(sd).translation()[2] < HAND_Z for sd in ("left", "right"))
+            if self.est.frozen and not over:
+                self.est.resync()                  # hands left the view: measure afresh
+            self.est.frozen = over
+            self.est.update(pkt)
 
     def log(self, msg, **kw):
         self.events.append((self.t, msg, kw))
@@ -45,9 +52,7 @@ def drive(world, ctx, gen, n=10, max_ticks=100000, on_tick=None, monitor=None):
     `monitor(ctx)` is called every control tick and returns None, ("pause", reason) or an exception instance:
     a pause keeps the arms where they are (the generator is not advanced), an exception is thrown into the running
     skill at its current `yield` (it unwinds the skill; the task FSM catches it and recovers)."""
-    pkt = world.step(None, n=1)
-    ctx.update(pkt)
-    ctx.ac.tare()
+    ctx.update(world.step(None, n=1))
     ctx.paused = None
     for _ in range(max_ticks):
         act = monitor(ctx) if monitor else None
@@ -66,8 +71,7 @@ def drive(world, ctx, gen, n=10, max_ticks=100000, on_tick=None, monitor=None):
                 next(gen)
         except StopIteration:
             return True
-        pkt = world.step(ctx.ac.cmd(), n=n)
-        ctx.update(pkt)
+        ctx.update(world.step(ctx.ac.cmd(), n=n))
         if on_tick:
             on_tick(ctx)
     return False
