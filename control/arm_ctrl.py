@@ -105,8 +105,8 @@ class ArmCtrl:
         self.grip_cmd[side] = 0.0 if gap is None else float(255.0 * driver_for_gap(gap) / 0.8)
 
     # ---- command ----
-    def track(self, targets, max_dq=0.06, max_lead=LEAD_MAX):
-        """targets: {side: SE3}. Sets q_cmd for those sides (other arms hold their last command)."""
+    def track(self, targets, max_dq=0.06, max_lead=LEAD_MAX, max_down_lead=None):
+        """Track Cartesian targets with an optional world-vertical command lead limit in metres."""
         for s, T in targets.items():
             self.ik.tasks[s].set_target(T)
             self.last_target[s] = T
@@ -128,7 +128,21 @@ class ArmCtrl:
                          -max_dq, max_dq)
             # integrate the *command* (integral action), keep it within a band around the encoders (see LEAD_MAX); a
             # blocked arm winds the command up, so contact skills call `sync` before they let go
-            self.q_cmd[s] = np.clip(self.q_cmd[s] + dq, self.pkt.q[s] - max_lead, self.pkt.q[s] + max_lead)
+            q = self.pkt.q[s]
+            self.q_cmd[s] = np.clip(self.q_cmd[s] + dq, q - max_lead, q + max_lead)
+            if max_down_lead is not None:
+                frame = f"{s}/tcp"
+                jac = self.ik.cfg.get_frame_jacobian(frame, "site")
+                dofs = [self.model.joint(j).dofadr[0] for j in self.ik.jnames[s]]
+                world_z = self.tcp(s).rotation().as_matrix()[2]
+                down = -world_z @ jac[:3, dofs]
+                delta = self.q_cmd[s] - q
+                vertical = down * delta
+                excess = vertical.sum() - max_down_lead
+                if excess > 0.0:
+                    pushing_down = vertical > 0.0
+                    delta[pushing_down] *= 1.0 - excess / vertical[pushing_down].sum()
+                    self.q_cmd[s] = q + delta
         return self.cmd()
 
     def cmd(self):
