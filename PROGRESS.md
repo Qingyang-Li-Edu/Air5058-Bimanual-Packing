@@ -931,3 +931,9 @@ Step 3 落箱成功 11/20 (55%)，Step 4 pad 11/20(均随 Step 3)，20/20 流程
 - 重点复测五例均完成封箱出站且物品完整。VASE 500、508、509 峰值分别为 2.89、3.11、3.30 g；PLATE 522、537 分别为 4.96、4.64 g。三例 VASE 使用 F1/F2，两个 PLATE 工况关闭 F1/F2。见 `out/v1/refinement_freeze_focus/`（VASE）和 `out/v1/refinement_rail150_522.log`、`out/v1/refinement_rail150_537.log`。
 - 原无故障组 10/10，已核验各例接缝、折盖、出站和臂部对线体工装零接触。PLATE 滑边峰值 4.02–5.66 g。带故障开发组基于 180 mm 候选为 9/10，VASE 7 因 B 顶垫未达释放位而退回中止。150 mm 候选下单独复测带故障 PLATE 6 通过，5.38 g；同起点补放记录右腕与左爪底座、连杆接触。此处零工装接触统计只覆盖导轨、封箱机、线端和撑盖机构。可达性探针 0 个不可行位姿。Ruff 通过，pytest 28 passed。见 `out/v1/refinement_freeze_baseline.log`（VASE）、`out/v1/refinement_rail150_plates.log`、`out/v1/refinement_reach160.log`、`out/v1/refinement_rail150_pytest.log`。
 - 500–509 与 510–549 保留为历史评估，诊断用样本转入开发验证。新盲测采用 600–609 四组配对（7 PLATE、3 VASE）和 610–649 无故障留出（20 PLATE、20 VASE）。VASE 506 的原始 F1 冲击超阈记录保留为失败案例。
+
+## 2026-12-02 · 最终盲测冻结结果
+
+- 最终盲测使用提交 `7d54f20e62c5797b8e679d2cb3daf1ab6afc815d`。故障组 600–609 的品类为 7 PLATE、3 VASE。完整模式 10/10，关闭恢复 0/10，关闭滤波 8/10，关闭导纳 0/10。完整模式保护停机复位 10 次、物理重抓 5 次、视觉等待及恢复 8 次，最高峰值 6.77 g。逐例产物在 `out/v1/blind_faults_600_609/`。
+- 无故障留出 610–649 分层为 20 PLATE、20 VASE，整链通过 37/40。PLATE 624 物品完整性失败，峰值 8.61 g。VASE 635 与 641 在 Step 6 手爪交接超时，峰值分别为 3.17 g 与 2.67 g，物品保持直立完整。无故障批测产物在 `out/v1/blind_faultfree_610_649/`。
+- 最终盲测中没有调整阈值或跳过失败记录。PLATE 624、VASE 635、VASE 641 作为新留出失败案例。F1 物理冲击案例 VASE 506 仍保留在历史盲测记录中。
