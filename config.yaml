@@ -14,7 +14,7 @@ table:                    # packing bench; its robot-side edge is the slide-to-e
 
 infeed:                   # powered infeed belt flush with the table top, conveys toward -x
   x: [0.36, 0.90]
-  y_half: 0.15
+  y_half: 0.16            # clears the full lateral footprint at maximum spawn offset and yaw
   speed: 0.10             # m/s
   eye_x: 0.39             # photo-eye beam: the belt stops when the item's leading edge breaks it
   spawn_x: 0.66           # item centre when it is put on the belt
@@ -88,6 +88,8 @@ cartons:                  # RSC (FEFCO 0201): majors on the +-x walls (seam alon
 
 cushions:                 # EPE inserts with a finger-hole grasp web; bottoms in the right bins, tops in the left bins
   thickness: 0.03
+  wall_clearance: 0.007   # per side
+  vase_lip_clearance: 0.009
   # grasp web: two finger pockets either side of a 40 mm foam web. Each web sits where the closed gripper's footprint
   # (76 mm across its jaws' plane, ~110 mm along the closing axis) clears the carton walls and the product cut-out:
   # web centre (x, y) in the insert frame (= carton frame once placed) and the jaw closing axis

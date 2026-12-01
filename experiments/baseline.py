@@ -104,7 +104,7 @@ def run_episode(seed, stages=None, snapshot=None, trace=False):
             if stage == "step5":
                 result["step5_flaps"] = flaps()
                 result["seam"] = next(data for _, msg, data in reversed(ctx.events) if msg == "major seam ready")
-            if stage in ("pinch", "vgrasp") and w.renderer is not None:
+            if stage in ("pinch", "step4") and w.renderer is not None:
                 w.renderer.close()
                 w.renderer = None
     except Exception as exc:

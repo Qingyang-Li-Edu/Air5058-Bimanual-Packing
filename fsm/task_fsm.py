@@ -10,9 +10,7 @@ from fsm.context import CAM_TIMEOUT, PAUSE_LIMIT
 CARTON = {"PLATE": "A", "VASE": "B"}
 MAX_REGRASP = 2
 GRIP_LIMITS = (0.50, 1.55)
-BRACE_LOST_N = 0.35
 BRACE_IMPACT_N = 20.0
-BRACE_RECONTACT_S = 0.6
 BRACE_REL_P = 0.015
 BRACE_REL_R = np.radians(10)
 VASE_RETURN_SPEED = 0.06
@@ -46,8 +44,6 @@ def _hold_problem(ctx):
             return f"{side} jaw gap {1000 * gap:.1f} mm"
     if ctx.brace_armed:
         contact = -ctx.ac.env_force("right")[1]
-        if contact < BRACE_LOST_N:
-            return f"right brace unloading ({contact:.2f} N)"
         if contact > BRACE_IMPACT_N:
             return f"right brace impact ({contact:.2f} N)"
         left, right = ctx.ac.tcp("left"), ctx.ac.tcp("right")
@@ -64,10 +60,11 @@ def _hold_problem(ctx):
 
 def supervision(recovery=True):
     issue_since = None
+    brace_low_since = None
     stop_since = None
 
     def monitor(ctx):
-        nonlocal issue_since, stop_since
+        nonlocal issue_since, brace_low_since, stop_since
         side = ctx.pkt.station.get("protective_stop")
         if side is not None:
             if not recovery:
@@ -86,7 +83,7 @@ def supervision(recovery=True):
         if stop_since is not None:
             ctx.ac.station.pop("protective_reset", None)
             ctx.ac.sync()
-            stop_since, issue_since = None, None
+            stop_since = issue_since = brace_low_since = None
             ctx.log("protective stop reset")
             if ctx.hold_armed and ctx.kind == "VASE":
                 return skills.GripLost("vase held during protective stop")
@@ -107,9 +104,17 @@ def supervision(recovery=True):
             issue_since = None
         elif issue_since is None:
             issue_since = ctx.t
-        elif ctx.t - issue_since >= (BRACE_RECONTACT_S if issue.startswith("right brace unloading") else DISTURBANCE_S):
+        elif ctx.t - issue_since >= DISTURBANCE_S:
             issue_since = None
             return skills.GripLost(issue)
+        if ctx.brace_armed and ctx.state == "STEP2" and -ctx.ac.env_force("right")[1] < skills.BRACE_LOST_N:
+            if brace_low_since is None:
+                brace_low_since = ctx.t
+            elif ctx.t - brace_low_since >= skills.BRACE_UNLOAD_DWELL:
+                brace_low_since = None
+                return skills.GripLost("right brace unloading during lift")
+        else:
+            brace_low_since = None
         return None
 
     return monitor
@@ -250,13 +255,8 @@ def _return_carton_for_regrasp(ctx, carton):
 
 
 def _inspect(ctx, carton, phase):
-    ctx.ac.station["inspect"] = True
-    try:
-        yield
-        yield from ctx.wait_sensor(lambda: ctx.pkt.depth is not None, phase)
-        return ctx.est.inspect(ctx.pkt.overhead, ctx.pkt.depth, carton)
-    finally:
-        ctx.ac.station["inspect"] = False
+    image, depth = yield from ctx.inspect_frame(phase)
+    return ctx.est.inspect(image, depth, carton)
 
 
 def _grasp_retained(ctx):
@@ -300,7 +300,7 @@ def _pack(ctx, recovery):
             if resume == "STEP2":
                 ctx.state = "STEP2"
                 if ctx.kind == "PLATE":
-                    yield from skills.slide_to_edge(ctx)
+                    yield from skills.slide_to_edge(ctx, regrasp=bool(attempt))
                     yield from skills.pinch_plate(ctx)
                     yield from skills.hang_plate(ctx)
                 else:

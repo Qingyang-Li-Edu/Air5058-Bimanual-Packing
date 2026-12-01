@@ -25,6 +25,8 @@ MIN_RUN = 200               # px of consecutive exact-zero pixels that mark a lo
 FILL_PLATE = 0.90           # minAreaRect fill ratio above which a blob is a rectangle
 AREA_RANGE = (350, 9000)    # px, plausible product blob area at the infeed
 REGAIN_N, REGAIN_WINDOW_S, REGAIN_SPREAD = 4, 1.5, 0.012
+LIP_TOP_BAND = 0.006
+LIP_MIN_PIXELS = 35
 
 
 def wrap_pi(a):
@@ -186,17 +188,40 @@ class ProductEstimator:
         self.kind_locked = True
         return self.kind
 
-    def inspect(self, img, depth, carton):
-        """Locate ceramic by colour and back-project its visible surface from overhead range."""
+    def _ceramic_points(self, img, depth, kind):
         r, g, b = img.astype(np.int16).transpose(2, 0, 1)
-        if self.kind == "PLATE":
+        if kind == "PLATE":
             mask = (np.minimum(np.minimum(r, g), b) > 168) & (abs(r - b) < 18) & (abs(r - g) < 16)
         else:
             mask = (g - r > 20) & (b - r > 12) & (g >= b)
         v, u = np.where(mask)
         z_cam = depth[v, u]
         xy = (np.column_stack((u, v)) - self.cam.K[:2, 2]) * z_cam[:, None] / self.cam.K[[0, 1], [0, 1]]
-        xyz = self.cam.t_wc + np.column_stack((xy[:, 0], -xy[:, 1], -z_cam))
+        return self.cam.t_wc + np.column_stack((xy[:, 0], -xy[:, 1], -z_cam))
+
+    def vase_lip(self, img, depth):
+        """Find the centre of the observed top rim in the packing station."""
+        xyz = self._ceramic_points(img, depth, "VASE")
+        line = self.cfg["line"]
+        width, length, height = self.cfg["cartons"]["B"]["inner"]
+        x, y, z = xyz.T
+        in_box = ((abs(x - line["x"]) < width / 2) & (abs(y - line["nest_y"]) < length / 2)
+                  & (z > line["z"] + self.cfg["items"]["VASE"]["height"]) & (z < line["z"] + height))
+        points = xyz[in_box]
+        if len(points) < LIP_MIN_PIXELS:
+            return None
+        rim = points[points[:, 2] >= np.percentile(points[:, 2], 90) - LIP_TOP_BAND, :2]
+        if len(rim) < LIP_MIN_PIXELS:
+            return None
+        lo, hi = np.percentile(rim, (2, 98), axis=0)
+        diameter = 2 * self.cfg["items"]["VASE"]["lip_r"]
+        if np.any((hi - lo < 0.8 * diameter) | (hi - lo > 1.15 * diameter)):
+            return None
+        return (lo + hi) / 2
+
+    def inspect(self, img, depth, carton):
+        """Locate ceramic by colour and back-project its visible surface from overhead range."""
+        xyz = self._ceramic_points(img, depth, self.kind)
         line = self.cfg["line"]
         edge = self.cfg["table"]["edge_x"]
         ix, iy, height = self.cfg["cartons"][carton]["inner"]

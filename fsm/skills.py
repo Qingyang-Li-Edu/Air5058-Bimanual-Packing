@@ -6,7 +6,7 @@ import numpy as np
 from control.admittance import Admittance
 from control.ik import pose
 from control.motion import MotionFailed, move_to, movel, wait
-from control.trajectory import minjerk
+from control.trajectory import Segment, duration_for, minjerk
 from sim.scene_builder import HOME_Q, carton_dims, web_pose
 
 DOWN = (0, 0, -1)
@@ -60,6 +60,13 @@ PLATE_TOP_GRASP_SPEED = 0.03
 PLATE_TOP_RELEASE_CLEARANCE = 0.010
 PLATE_TOP_RETRY_GAP = 0.038
 PLATE_TOP_RETRY_OFFSET = 0.004
+VASE_TOP_WALL_MARGIN = 0.001
+VASE_TOP_RELEASE_TOL = 0.002
+VASE_TOP_LIP_MARGIN = 0.003
+VASE_TOP_SLOW_ZONE = 0.030
+VASE_TOP_DESCENT_SPEED = 0.010
+VASE_TOP_TOUCH_N = 2.5
+VASE_TOP_DOWN_LEAD = 0.0007
 
 
 def cushion_T(x, y, z_bottom, yaw_deg):
@@ -91,9 +98,12 @@ def pick_cushion(ctx, carton, role):
     yield from wait(ctx, 1.0)
     if plate_top and ctx.ac.gap(side) < PLATE_TOP_RETRY_GAP:
         ctx.ac.sync(side)
-        ctx.ac.grip_open(side)
+        ctx.ac.grip_open(side, PLATE_TOP_PREGRASP_GAP)
         yield from wait(ctx, 0.8)
-        yield from movel(ctx, {side: above}, vmax=0.1)
+        current = ctx.ac.tcp(side)
+        up = mink.SE3.from_rotation_and_translation(current.rotation(),
+                                                      np.array([*current.translation()[:2], above.translation()[2]]))
+        yield from movel(ctx, {side: up}, vmax=PLATE_TOP_GRASP_SPEED, flip_ok=False)
         retry = mink.SE3.from_rotation_and_translation(
             T.rotation(), T.translation() + [0, PLATE_TOP_RETRY_OFFSET, 0])
         yield from movel(ctx, {side: retry}, vmax=PLATE_TOP_GRASP_SPEED)
@@ -107,15 +117,42 @@ def pick_cushion(ctx, carton, role):
     yield from movel(ctx, {side: above}, vmax=0.15, flip_ok=False)
 
 
-def place_cushion(ctx, carton, role, y, z_bottom, press=0.0):
+def _lower_vase_top(ctx, side, target):
+    p = target.translation()
+    start = mink.SE3.from_rotation_and_translation(target.rotation(), p + [0, 0, VASE_TOP_SLOW_ZONE])
+    yield from movel(ctx, {side: start}, vmax=0.08, flip_ok=False)
+    baseline = ctx.ac.env_force(side)[2]
+    tick_depth = VASE_TOP_DESCENT_SPEED * ctx.dt
+    for k in range(1, int(np.ceil(VASE_TOP_SLOW_ZONE / tick_depth)) + 1):
+        load = ctx.ac.env_force(side)[2] - baseline
+        if load > VASE_TOP_TOUCH_N:
+            ctx.ac.sync(side)
+            yield from movel(ctx, {side: start}, vmax=VASE_TOP_DESCENT_SPEED, flip_ok=False)
+            raise MotionFailed(f"B top cushion hit an obstruction ({load:.1f} N)")
+        point = p + [0, 0, max(0.0, VASE_TOP_SLOW_ZONE - k * tick_depth)]
+        ctx.ac.track({side: mink.SE3.from_rotation_and_translation(target.rotation(), point)},
+                     max_down_lead=VASE_TOP_DOWN_LEAD)
+        yield
+    load = ctx.ac.env_force(side)[2] - baseline
+    if load > VASE_TOP_TOUCH_N or ctx.ac.tcp(side).translation()[2] - p[2] > VASE_TOP_RELEASE_TOL:
+        ctx.ac.sync(side)
+        yield from movel(ctx, {side: start}, vmax=VASE_TOP_DESCENT_SPEED, flip_ok=False)
+        raise MotionFailed(f"B top cushion did not reach its release pose ({load:.1f} N)")
+
+
+def place_cushion(ctx, carton, role, y, z_bottom, press=0.0, xy=None):
     """Carry the held insert over the carton standing at line position y, put it down, bottom face at z_bottom, aligned
     with the carton, and let go. press > 0: press it down with that force (admittance) before letting go."""
     cfg, side = ctx.cfg, SIDE_OF_ROLE[role]
-    T = cushion_T(cfg["line"]["x"], y, z_bottom, 0.0) @ ctx.held[side].inverse()          # TCP pose that seats it
+    x, y = (cfg["line"]["x"], y) if xy is None else xy
+    T = cushion_T(x, y, z_bottom, 0.0) @ ctx.held[side].inverse()
     p = T.translation()
     over = mink.SE3.from_rotation_and_translation(T.rotation(), np.array([p[0], p[1], SAFE_Z]))
     yield from move_to(ctx, {side: over}, flip_ok=False)
-    yield from movel(ctx, {side: T}, vmax=0.08, flip_ok=False)
+    if carton == "B" and role == "top":
+        yield from _lower_vase_top(ctx, side, T)
+    else:
+        yield from movel(ctx, {side: T}, vmax=0.08, flip_ok=False)
     if press > 0:
         adm = Admittance(D=1500.0, xmax=0.01, enabled=ctx.admittance)
         for _ in range(int(2.0 / ctx.dt)):
@@ -164,8 +201,11 @@ SLIDE_EDGE_JOINT_LEAD = 0.018  # rad, limit servo windup once the plate overhang
 SLIDE_SUPPORT_MARGIN = 0.010
 SLIDE_PINCH_CLEARANCE = 0.008
 SLIDE_EDGE_TOL = 0.006
+SLIDE_REGRASP_MARGIN = 0.006
 SLIDE_YAW_MARGIN_DEG = 0.5
 PINCH_EDGE_INSET = 0.010
+PLATE_PINCH_RELEASE_GAP = 0.010
+PLATE_PINCH_RETREAT_SPEED = 0.03
 PLATE_LIFT_Z = 0.15
 OVERHANG = 0.055          # plate edge overhang past the bench edge after the slide
 SLIP_GAIN = 0.35          # plate displacement / fingertip displacement while dragging
@@ -190,7 +230,7 @@ def _slide_edge_error(cfg, x, yaw):
     return error, pinch_x
 
 
-def slide_to_edge(ctx, max_rounds=5):
+def slide_to_edge(ctx, max_rounds=5, regrasp=False):
     """Step 2a: both closed fingertips press the plate top (admittance, F_PRESS each) and drag it towards the robot until
     its near edge overhangs the bench edge by OVERHANG, differential drag corrects the yaw and a common lateral drag
     centres it on the cell axis. While the hands are over the belt vision is frozen: the plate pose is carried by dead
@@ -204,11 +244,13 @@ def slide_to_edge(ctx, max_rounds=5):
     half_plate = cfg["items"]["PLATE"]["size"][0] / 2
     bench_x = cfg["infeed"]["x"][0] + half_plate
     yaw_limit = np.radians(cfg["infeed"]["yaw_deg"] + SLIDE_YAW_MARGIN_DEG)
+    extra_overhang = SLIDE_REGRASP_MARGIN if regrasp else 0.0
     for rnd in range(max_rounds + 1):
         yield from wait(ctx, 1.0)                           # vision is live again (hands are at home / away)
         yield from ctx.wait_sensor(lambda: est.initialised and ctx.t - est.last_fix_t <= 0.5, "slide resurvey", "resurvey")
         x, y, yaw = est.pose
         e_over, _ = _slide_edge_error(cfg, x, yaw)
+        e_over += extra_overhang
         ctx.log("slide round", n=rnd, x=round(float(x), 3), y=round(float(y), 3), yaw_deg=round(float(np.degrees(yaw)), 1), e_over=round(float(e_over), 3))
         if e_over < SLIDE_EDGE_TOL and abs(yaw) <= yaw_limit and abs(y) < 0.008:
             ctx.log("plate at the edge", edge_error=round(float(e_over), 3),
@@ -235,6 +277,7 @@ def slide_to_edge(ctx, max_rounds=5):
                 break
             x, y, yaw = est.pose
             e_over, pinch_x = _slide_edge_error(cfg, x, yaw)
+            e_over += extra_overhang
             fz = {s: ctx.ac.env_force(s)[2] for s in SIDES}
             blend = minjerk((pinch_x - edge + SLIDE_SUPPORT_MARGIN) / SLIDE_LEAD_BLEND)
             joint_lead = SLIDE_EDGE_JOINT_LEAD + (SLIDE_JOINT_LEAD - SLIDE_EDGE_JOINT_LEAD) * blend
@@ -351,7 +394,15 @@ def pinch_plate(ctx):
     for s in SIDES:
         ctx.ac.grip_to(s, P[2], FORCE["PLATE"])
     yield from wait(ctx, 1.0)
-    check_grip(ctx, P[2])
+    try:
+        check_grip(ctx, P[2])
+    except GripLost:
+        ctx.ac.sync(*SIDES)
+        for side in SIDES:
+            ctx.ac.grip_open(side, P[2] + PLATE_PINCH_RELEASE_GAP)
+        yield from wait(ctx, 0.5)
+        yield from movel(ctx, approach, vmax=PLATE_PINCH_RETREAT_SPEED)
+        raise
     ctx.hold_armed = True
     T_plate = mink.SE3.from_rotation_and_translation(mink.SO3.from_z_radians(yaw), np.array([x, y, P[2] / 2]))
     ctx.held = {s: ctx.ac.tcp(s).inverse() @ T_plate for s in SIDES}        # plate frame in each TCP frame
@@ -446,6 +497,12 @@ BRACE_CARRY_K = 250.0
 BRACE_CARRY_D = 150.0
 BRACE_CARRY_FORCE = 0.8
 BRACE_CARRY_SPEED = 0.10
+BRACE_LOST_N = 0.35
+BRACE_UNLOAD_DWELL = 0.60
+BRACE_CONTACT_DWELL = 0.20
+BRACE_RECONTACT_SPEED = 0.001
+BRACE_RECONTACT_TRAVEL = 0.002
+BRACE_RECONTACT_TIMEOUT = 2.0
 VASE_LIFT = 0.10
 OVER_CARTON = 0.015      # foot clearance above the major flap tips
 VASE_RIM_CLEARANCE = 0.02
@@ -527,6 +584,60 @@ def withdraw_vase_brace(ctx):
     yield from movel(ctx, {"right": away}, vmax=0.10, flip_ok=False)
 
 
+def _carry_vase(ctx, over, ready):
+    left = ctx.ac.tcp("left")
+    rel = ctx.held["rel_right"]
+    adm = Admittance(D=BRACE_CARRY_D, K=BRACE_CARRY_K, xmax=BRACE_CARRY_TRAVEL, enabled=ctx.admittance)
+    low_time = good_time = 0.0
+    search_start = None
+    offset = float((ctx.ac.tcp("right").translation() - (left @ rel).translation())[1])
+    adm.reset(offset)
+    for goal, speed, wait_for_carton in ((over, BRACE_CARRY_SPEED, True), (ready, 0.05, False)):
+        left = ctx.ac.tcp("left")
+        right = ctx.ac.tcp("right")
+        duration = max(duration_for(left, goal, vmax=speed), duration_for(right, goal @ rel, vmax=speed))
+        end = max(1, int(duration / ctx.dt))
+        settle = end + int(0.2 / ctx.dt)
+        segment = Segment(left, goal, duration)
+        tick = 0
+        wait_started = ctx.t
+        while tick < settle or search_start is not None or (wait_for_carton and not ctx.pkt.station["carton_at_station"]):
+            force = -ctx.ac.env_force("right")[1]
+            correction = adm.step(force, BRACE_CARRY_FORCE, ctx.dt)
+            loaded = adm.f is not None and adm.f >= BRACE_LOST_N
+            low_time = 0.0 if force >= BRACE_LOST_N else low_time + ctx.dt
+            if search_start is None and low_time >= BRACE_UNLOAD_DWELL:
+                search_start = ctx.t, offset
+                ctx.log("vase brace recontact started", force_N=round(float(force), 2))
+            if tick < settle:
+                # Sample the original trajectory clock until a sustained unloading needs a stop.
+                advance = tick + int(search_start is None)
+            else:
+                advance = tick
+            if search_start is None:
+                offset = correction
+            else:
+                start_t, start_offset = search_start
+                good_time = good_time + ctx.dt if loaded else 0.0
+                if good_time >= BRACE_CONTACT_DWELL:
+                    adm.x = offset
+                    search_start = None
+                    good_time = 0.0
+                    ctx.log("vase brace contact restored", offset_mm=round(offset * 1000, 2))
+                elif ctx.t - start_t >= BRACE_RECONTACT_TIMEOUT:
+                    raise GripLost("right brace could not re-establish contact")
+                elif not loaded:
+                    limit = min(BRACE_CARRY_TRAVEL, start_offset + BRACE_RECONTACT_TRAVEL)
+                    offset = min(limit, offset + ctx.dt * BRACE_RECONTACT_SPEED)
+            tick = advance
+            left = segment.at(tick * ctx.dt if tick <= end else duration)
+            shift = mink.SE3.from_translation(np.array([0, offset, 0]))
+            ctx.ac.track({"left": left, "right": shift @ left @ rel})
+            if wait_for_carton and ctx.t - wait_started > 30.0:
+                raise StationTimeout("PLC status carton_at_station not reached within 30 s")
+            yield
+
+
 def insert_vase(ctx):
     """Step 3 (VASE): carry it over the carton at the station, retract the brace while the foot is still 2 cm above the
     rim, lower the foot into the bottom insert's recess until the neck hand's F/T feels the load come off, let go."""
@@ -536,30 +647,14 @@ def insert_vase(ctx):
     if ctx.pkt.station.get("carton_at_prestation"):
         yield from request(ctx, carton_advance="go")
     ctx.ac.set_carton("B", "open", y=L["nest_y"])
-    rel = ctx.held["rel_right"]
     rim, tips, z_seat = vase_carton_heights(cfg)
 
     def left_at(z_foot):
         return pose([L["x"], L["nest_y"], z_foot + NECK_Z], DOWN, X)
 
     over = left_at(tips + OVER_CARTON)
-    # Centre the transport spring at the brace measured at pickup, limiting tilt from sustained lateral creep.
-    adm = Admittance(D=BRACE_CARRY_D, K=BRACE_CARRY_K, xmax=BRACE_CARRY_TRAVEL, enabled=ctx.admittance)
-    over_targets = {"left": over, "right": over @ rel}
-    adm.reset(float(np.clip((ctx.ac.tcp("right").translation() - (ctx.ac.tcp("left") @ rel).translation())[1],
-                            -BRACE_CARRY_TRAVEL, BRACE_CARRY_TRAVEL)))
-
-    def brace_targets(_, targets):
-        offset = adm.step(-ctx.ac.env_force("right")[1], BRACE_CARRY_FORCE, ctx.dt)
-        right = targets["left"] @ rel
-        return {**targets, "right": mink.SE3.from_translation(np.array([0, offset, 0])) @ right}
-
-    yield from movel(ctx, over_targets, vmax=BRACE_CARRY_SPEED, per_tick=brace_targets, flip_ok=False)
-    for _ in wait_status(ctx, "carton_at_station", timeout=30.0):
-        ctx.ac.track(brace_targets(ctx.t, over_targets))
-        yield
     ready = left_at(rim + VASE_RIM_CLEARANCE)
-    yield from movel(ctx, {"left": ready, "right": ready @ rel}, vmax=0.05, per_tick=brace_targets, flip_ok=False)
+    yield from _carry_vase(ctx, over, ready)
     yield from withdraw_vase_brace(ctx)
     yield from wait(ctx, 0.5)
     ctx.ac.payload["left"] = -float(ctx.ac.env_force_raw("left")[2])
@@ -594,13 +689,26 @@ def place_top_cushion(ctx, carton):
     ctx.step_name = "STEP4_TOP_CUSHION"
     ctx.ac.set_carton(carton, "open", y=L["nest_y"])
     yield from home(ctx, ("right",))                       # the other hand must not hover over the carton
+    yield from pick_cushion(ctx, carton, "top")
+    xy = None
     if carton == "A":
         z_bottom = L["z"] + d["t"] + 0.005 + P[0] - (cfg["cushions"]["thickness"] - 0.005)
     else:
+        image, depth = yield from ctx.inspect_frame("B top cushion lip alignment")
+        lip = ctx.est.vase_lip(image, depth) if depth is not None else None
+        if lip is None:
+            raise MotionFailed("VASE lip geometry unavailable for top cushion")
+        centre = np.array([L["x"], L["nest_y"]])
+        travel = cfg["cushions"]["wall_clearance"] - VASE_TOP_WALL_MARGIN
+        xy = centre + np.clip(lip - centre, -travel, travel)
+        residual = float(np.max(abs(lip - xy)))
+        ctx.log("B top cushion alignment", lip_xy=lip.round(4).tolist(), target_xy=xy.round(4).tolist(),
+                residual_mm=round(residual * 1000, 2))
+        if residual + VASE_TOP_LIP_MARGIN >= cfg["cushions"]["vase_lip_clearance"]:
+            raise MotionFailed(f"VASE lip outside the top cushion clearance ({residual * 1000:.1f} mm)")
         z_bottom = L["z"] + d["t"] + 0.01 + cfg["items"]["VASE"]["belly_z"][0] + 0.086
-    yield from pick_cushion(ctx, carton, "top")
     clearance = 0.005 + (PLATE_TOP_RELEASE_CLEARANCE if carton == "A" else 0.0)
-    yield from place_cushion(ctx, carton, "top", L["nest_y"], z_bottom + clearance)
+    yield from place_cushion(ctx, carton, "top", L["nest_y"], z_bottom + clearance, xy=xy)
     yield from home(ctx, ("left",))
 
 
@@ -729,6 +837,7 @@ def fold_flaps(ctx, carton):
 
 
 RAIL_LIFT = 0.12
+PLATE_FRONT_RAIL_LIFT = 0.15
 RAIL_LIFT_SPEED = 0.15
 RAIL_TCP_TOL = 0.002
 RAIL_FOLLOW_TIMEOUT = 7.0
@@ -771,7 +880,8 @@ def step6_press_follow(ctx, carton):
     ctx.ac.station.update(gate="down", nest_roller="on")
     t0 = ctx.t
     lifted = {sd: None for sd in sides}
-    while any(lifted[sd] is None or ctx.t - lifted[sd][1] < RAIL_LIFT / RAIL_LIFT_SPEED for sd in sides):
+    lift_height = {"left": PLATE_FRONT_RAIL_LIFT if carton == "A" else RAIL_LIFT, "right": RAIL_LIFT}
+    while any(lifted[sd] is None or ctx.t - lifted[sd][1] < lift_height[sd] / RAIL_LIFT_SPEED for sd in sides):
         elapsed = ctx.t - t0
         if elapsed > RAIL_FOLLOW_TIMEOUT and any(lifted[sd] is None for sd in sides):
             raise StationTimeout("press-follow did not reach the TCP handoff")
@@ -792,7 +902,7 @@ def step6_press_follow(ctx, carton):
                     targets[sd] = pressing(sd, y, RAIL_PRESS_N)
             if lifted[sd] is not None:
                 p0, t_lift = lifted[sd]
-                lift = min(RAIL_LIFT, (ctx.t - t_lift) * RAIL_LIFT_SPEED)
+                lift = min(lift_height[sd], (ctx.t - t_lift) * RAIL_LIFT_SPEED)
                 targets[sd] = mink.SE3.from_rotation_and_translation(start[sd].rotation(), p0 + [0, 0, lift])
         ctx.ac.set_carton(carton, "majors_folded", y=y)
         ctx.ac.track(targets)

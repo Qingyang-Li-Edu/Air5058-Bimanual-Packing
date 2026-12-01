@@ -148,7 +148,8 @@ def cushion_boxes(cfg, carton, role):
     C = cfg["cushions"]
     T = C["thickness"]
     ix, iy, _ = cfg["cartons"][carton]["inner"]
-    fx, fy = ix - 0.014, iy - 0.014        # 7 mm a side: the held insert must find the opening with a few mm of error
+    gap = C["wall_clearance"]
+    fx, fy = ix - 2 * gap, iy - 2 * gap
     w = C["web"]
     wx, wy = w[carton][role]
     if w[carton]["close"] == "y":
@@ -166,7 +167,7 @@ def cushion_boxes(cfg, carton, role):
         r = cfg["items"]["VASE"]["base_r"] + 0.008          # recess for the foot, 8 mm of play for the descent
         cuts.append((-r, r, -r, r, 0.01, T))
     else:                                   # neck hole of the top cushion
-        r = cfg["items"]["VASE"]["lip_r"] + 0.009
+        r = cfg["items"]["VASE"]["lip_r"] + C["vase_lip_clearance"]
         cuts.append((-r, r, -r, r, 0.0, T))
     cuts = [(min(a, b), max(a, b), min(c, d), max(c, d), e, f) for a, b, c, d, e, f in cuts]
     xs = sorted({-fx / 2, fx / 2, *[v for c in cuts for v in c[:2]]})

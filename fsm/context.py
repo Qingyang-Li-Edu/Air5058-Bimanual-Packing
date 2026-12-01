@@ -78,6 +78,21 @@ class Ctx:
             self.state = previous
             self.log("sensor ready", phase=phase)
 
+    def inspect_frame(self, phase):
+        self.ac.station["inspect"] = True
+        try:
+            yield
+            yield from self.wait_sensor(lambda: self.pkt.depth is not None, phase)
+            if self.vision_timeout is None:
+                # Development skills also need an RGB-D frame for geometric inspection.
+                for _ in range(int(CAM_TIMEOUT / self.dt)):
+                    if self.pkt.depth is not None:
+                        break
+                    yield
+            return self.pkt.overhead, self.pkt.depth
+        finally:
+            self.ac.station["inspect"] = False
+
 
 def drive(world, ctx, gen, n=10, max_ticks=100000, on_tick=None, monitor=None):
     """Run generator `gen` against the world until it finishes. Returns True if completed.
