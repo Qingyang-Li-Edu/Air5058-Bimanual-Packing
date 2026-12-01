@@ -55,6 +55,11 @@ def request(ctx, **kw):
 
 
 # ------------------------------------------------------------------------------------------------ cushions
+PLATE_TOP_PREGRASP_GAP = 0.054
+PLATE_TOP_GRASP_SPEED = 0.03
+PLATE_TOP_RELEASE_CLEARANCE = 0.010
+PLATE_TOP_YAW_SWITCH = np.radians(8.0)
+PLATE_TOP_YAW_OFFSET = 0.004
 def cushion_T(x, y, z_bottom, yaw_deg):
     """World pose of an insert's frame (origin on its bottom face, x along the insert's x)."""
     return mink.SE3.from_rotation_and_translation(mink.SO3.from_z_radians(np.radians(yaw_deg)),
@@ -73,9 +78,17 @@ def pick_cushion(ctx, carton, role):
     symmetric gripper happened to take hold."""
     cfg, side = ctx.cfg, SIDE_OF_ROLE[role]
     T = web_grasp(cfg, carton, role)
+    plate_top = carton == "A" and role == "top"
+    if plate_top:
+        yaw = float(ctx.est.pose[2])
+        offset = PLATE_TOP_YAW_OFFSET if abs(yaw) >= PLATE_TOP_YAW_SWITCH else 0.0
+        T = mink.SE3.from_rotation_and_translation(T.rotation(), T.translation() + [0, offset, 0])
     above = pose(T.translation() + [0, 0, 0.12], DOWN, T.rotation().as_matrix()[:, 1])
     yield from move_to(ctx, {side: above})
-    yield from movel(ctx, {side: T}, vmax=0.1)
+    if plate_top:
+        ctx.ac.grip_open(side, PLATE_TOP_PREGRASP_GAP)
+        yield from wait(ctx, 0.8)
+    yield from movel(ctx, {side: T}, vmax=PLATE_TOP_GRASP_SPEED if plate_top else 0.1)
     ctx.ac.grip_to(side, 2 * cfg["cushions"]["web"]["half"], FORCE["CUSHION"])
     yield from wait(ctx, 1.0)
     bx, by, byaw = cfg["cushions"]["bins"][carton][role]
@@ -120,21 +133,43 @@ def place_bottom_cushion(ctx, carton):
 
 # ------------------------------------------------------------------------------------------------ PLATE: slide + pinch
 PLATE_PRESS_Y = 0.07      # fingertip press points either side of the plate centre line (keeps the wrists apart)
-PINCH_Y = 0.098           # edge pinch points (the plate is 0.22 long, the pad is 22 mm wide)
+PINCH_Y = 0.085           # measured edge pinch points, kept inside the 0.22 m plate width at yaw limits
 PINCH_PSI = np.radians(20.0)   # the two grippers' approach directions are turned about z, fanned in (search_plate_branch: the
                                # only way the wrists stay apart through the 90 deg pitch on one arm branch)
-F_PRESS = 7.0             # N per fingertip during the top-press drag (the pressing force is also load on the plate)
-HOVER_Z = 0.05            # TCP height at which the fingertips hover before the slow descent onto the plate
-YAW_TOL_DEG = 6.0         # the pinch is planned on the measured plate pose, so a few degrees of yaw are fine; the differential
-                          # drag barely turns the plate (measured: ~7 % of the dead-reckoned yaw change), so it is not chased
+F_PRESS = 5.0             # N per fingertip during the top-press drag
+SLIDE_HOVER_Z = 0.05
+SLIDE_PRESS_INSET = 0.028
+SLIDE_TOUCH_N = 1.5
+SLIDE_DESCENT_SPEED = 0.003
+SLIDE_FAST_DESCENT_SPEED = 0.008
+SLIDE_SLOW_ZONE_Z = 0.039
+SLIDE_ADM_STIFFNESS = 250.0
+SLIDE_ADM_DEPTH = 0.0045
+SLIDE_MAX_SPEED = 0.024
+SLIDE_MIN_SPEED = 0.012
+SLIDE_PRESS_MAX_X = 0.459
+SLIDE_REGRIP_OFFSET = 0.036
+SLIDE_JOINT_LEAD = 0.025  # rad, maintain contact against the stopped belt
+SLIDE_EDGE_JOINT_LEAD = 0.018  # rad, limit servo windup once the plate overhangs the bench
+SLIDE_SUPPORT_MARGIN = 0.010
+SLIDE_PINCH_CLEARANCE = 0.008
+SLIDE_EDGE_TOL = 0.006
+SLIDE_YAW_MARGIN_DEG = 0.5
+PINCH_EDGE_INSET = 0.010
 OVERHANG = 0.055          # plate edge overhang past the bench edge after the slide
-SLIP_GAIN = 0.60          # plate displacement / fingertip displacement while dragging (measured: the pads creep)
+SLIP_GAIN = 0.35          # plate displacement / fingertip displacement while dragging
+SLIP_GAIN_BENCH = 0.16    # the plate moves less per fingertip displacement on the fixed bench
 SIDES = ("left", "right")
 
 
-def _plate_extent(cfg, yaw):
-    hx, hy = cfg["items"]["PLATE"]["size"][0] / 2, cfg["items"]["PLATE"]["size"][1] / 2
-    return hx, hy, hx * np.cos(yaw) + hy * abs(np.sin(yaw))
+def _slide_edge_error(cfg, x, yaw):
+    hx, hy = (v / 2 for v in cfg["items"]["PLATE"]["size"][:2])
+    edge = cfg["table"]["edge_x"]
+    c, s = np.cos(yaw), abs(np.sin(yaw))
+    corner_x = x - hx * c - hy * s
+    pinch_x = x - (hx - PINCH_EDGE_INSET) * c + PINCH_Y * s
+    error = max(corner_x - (edge - OVERHANG), pinch_x - (edge - SLIDE_PINCH_CLEARANCE) + SLIDE_EDGE_TOL)
+    return error, pinch_x
 
 
 def slide_to_edge(ctx, max_rounds=4):
@@ -147,37 +182,51 @@ def slide_to_edge(ctx, max_rounds=4):
     cfg, est = ctx.cfg, ctx.est
     for s in SIDES:
         ctx.ac.grip_to(s, 0.0, FORCE["PLATE"])
+    edge = cfg["table"]["edge_x"]
+    half_plate = cfg["items"]["PLATE"]["size"][0] / 2
+    bench_x = cfg["infeed"]["x"][0] + half_plate
+    yaw_limit = np.radians(cfg["infeed"]["yaw_deg"] + SLIDE_YAW_MARGIN_DEG)
     t_start = ctx.t
-    for rnd in range(max_rounds):
+    for rnd in range(max_rounds + 1):
         yield from wait(ctx, 1.0)                           # vision is live again (hands are at home / away)
         x, y, yaw = est.pose
-        hx, hy, ext = _plate_extent(cfg, yaw)
-        e_over = (x - ext) - (cfg["table"]["edge_x"] - OVERHANG)
+        e_over, pinch_x = _slide_edge_error(cfg, x, yaw)
         ctx.log("slide round", n=rnd, x=round(float(x), 3), y=round(float(y), 3), yaw_deg=round(float(np.degrees(yaw)), 1), e_over=round(float(e_over), 3))
-        if e_over < 0.006 and abs(yaw) < np.radians(YAW_TOL_DEG) and abs(y) < 0.008:
-            ctx.log("plate at the edge", overhang=round(-e_over, 3), yaw_deg=round(float(np.degrees(yaw)), 1), y=round(float(y), 3))
+        if e_over < SLIDE_EDGE_TOL and abs(yaw) <= yaw_limit and abs(y) < 0.008:
+            ctx.log("plate at the edge", edge_error=round(float(e_over), 3),
+                    yaw_deg=round(float(np.degrees(yaw)), 1), y=round(float(y), 3))
             return
-        pts = {s: np.array([x, y + sg * PLATE_PRESS_Y]) for s, sg in (("left", 1), ("right", -1))}
-        yield from move_to(ctx, {s: pose([*pts[s], 0.10], DOWN, X) for s in SIDES}, T=3.0)
-        yield from movel(ctx, {s: pose([*pts[s], HOVER_Z], DOWN, X) for s in SIDES}, vmax=0.06)
-        adm = {s: Admittance(D=1500.0, xmax=0.02, tau=0.03) for s in SIDES}
-        z, xy = {s: HOVER_Z for s in SIDES}, {s: pts[s].copy() for s in SIDES}
+        if rnd == max_rounds:
+            break
+        joint_lead = SLIDE_EDGE_JOINT_LEAD if pinch_x < edge else SLIDE_JOINT_LEAD
+        offset = -SLIDE_PRESS_INSET if rnd == 0 else SLIDE_REGRIP_OFFSET
+        press_x = min(x + offset, SLIDE_PRESS_MAX_X)
+        pts = {s: np.array([press_x, y + sg * PLATE_PRESS_Y]) for s, sg in (("left", 1), ("right", -1))}
+        yield from move_to(ctx, {s: pose([*pts[s], 0.10], DOWN, X) for s in SIDES}, T=3.0,
+                           sequential_fallback=True)
+        yield from movel(ctx, {s: pose([*pts[s], SLIDE_HOVER_Z], DOWN, X) for s in SIDES}, vmax=0.06)
+        adm = {s: Admittance(D=600.0, K=SLIDE_ADM_STIFFNESS, xmax=SLIDE_ADM_DEPTH, tau=0.03) for s in SIDES}
+        z, xy = {s: SLIDE_HOVER_Z for s in SIDES}, {s: pts[s].copy() for s in SIDES}
         state, lost, z_contact = "descend", {s: 0.0 for s in SIDES}, {}
         prev = {s: ctx.ac.tcp(s).translation()[:2].copy() for s in SIDES}
         while True:
             if ctx.t - t_start > 90.0:
                 raise MotionFailed("slide-to-edge did not converge")
             x, y, yaw = est.pose
-            hx, hy, ext = _plate_extent(cfg, yaw)
-            e_over = (x - ext) - (cfg["table"]["edge_x"] - OVERHANG)
+            e_over, _ = _slide_edge_error(cfg, x, yaw)
             fz = {s: ctx.ac.env_force(s)[2] for s in SIDES}
             if state == "descend":
                 for s in SIDES:
-                    z[s] -= 0.0001                                      # 5 mm/s into the contact
-                if all(fz[s] > 3.0 for s in SIDES):
-                    state, z_contact = "drag", dict(z)
-                    for s in SIDES:
-                        adm[s].reset()
+                    if s in z_contact:
+                        continue
+                    if fz[s] > SLIDE_TOUCH_N:
+                        ctx.ac.sync(s)
+                        z[s] = z_contact[s] = float(ctx.ac.tcp(s).translation()[2])
+                    else:
+                        speed = SLIDE_FAST_DESCENT_SPEED if z[s] > SLIDE_SLOW_ZONE_Z else SLIDE_DESCENT_SPEED
+                        z[s] -= speed * ctx.dt
+                if len(z_contact) == len(SIDES):
+                    state = "drag"
             else:
                 for s in SIDES:
                     z[s] = z_contact[s] - adm[s].step(fz[s], F_PRESS, ctx.dt)
@@ -185,25 +234,29 @@ def slide_to_edge(ctx, max_rounds=4):
                 if max(lost.values()) > 0.8:
                     ctx.log("fingertip slipped off the plate", round=rnd)
                     break
-                v = float(np.clip(1.5 * e_over, 0.020, 0.035)) if e_over > 0.003 else 0.0
+                if min(p[0] for p in xy.values()) <= edge + SLIDE_SUPPORT_MARGIN:
+                    break
+                v = float(np.clip(1.5 * e_over, SLIDE_MIN_SPEED, SLIDE_MAX_SPEED)) if e_over > 0.003 else 0.0
                 dlim = min(v, 0.010) if v > 0 else 0.005
-                dv = float(np.clip(-0.3 * yaw, -dlim, dlim))
+                dv = float(np.clip(-0.15 * yaw, -dlim / 2, dlim / 2))
                 vy = float(np.clip(-1.0 * y, -0.010, 0.010))
                 xy["left"][0] -= (v + dv) * ctx.dt
                 xy["right"][0] -= (v - dv) * ctx.dt
                 for s in SIDES:
                     xy[s][1] += vy * ctx.dt
-                if e_over < 0.003 and abs(yaw) < np.radians(2.0) and abs(y) < 0.005:
+                if e_over < 0.003 and abs(yaw) <= yaw_limit and abs(y) < 0.005:
                     break
-            ctx.ac.track({s: pose([*xy[s], z[s]], DOWN, X) for s in SIDES})
+            ctx.ac.track({s: pose([*xy[s], z[s]], DOWN, X) for s in SIDES}, max_lead=joint_lead)
             yield
             now = {s: ctx.ac.tcp(s).translation()[:2].copy() for s in SIDES}
             if state == "drag":                              # dead reckoning from the fingertips' own motion
                 d = {s: now[s] - prev[s] for s in SIDES}
-                est.push((SLIP_GAIN * (d["left"][0] + d["right"][0]) / 2, (d["left"][1] + d["right"][1]) / 2),
+                slip_x = SLIP_GAIN_BENCH if x <= bench_x else SLIP_GAIN
+                est.push((slip_x * (d["left"][0] + d["right"][0]) / 2, SLIP_GAIN * (d["left"][1] + d["right"][1]) / 2),
                          -SLIP_GAIN * (d["left"][0] - d["right"][0]) / (2 * PLATE_PRESS_Y))
             prev = now
-        yield from movel(ctx, {s: pose([*xy[s], 0.13], DOWN, X) for s in SIDES}, T=1.0)
+        ctx.ac.sync(*SIDES)
+        yield from movel(ctx, {s: pose([*ctx.ac.tcp(s).translation()[:2], 0.13], DOWN, X) for s in SIDES}, T=1.0)
         yield from home(ctx, SIDES)
     for s in SIDES:
         ctx.ac.grip_open(s)
@@ -244,13 +297,15 @@ def pinch_plate(ctx):
     def pinch_at(back):
         out = {}
         for s, sg in (("left", 1), ("right", -1)):
-            p = np.array([x, y, 0.0]) + R @ np.array([-P[0] / 2 + 0.015, sg * PINCH_Y, 0.0])
+            p = np.array([x, y, 0.0]) + R @ np.array([-P[0] / 2 + PINCH_EDGE_INSET, sg * PINCH_Y, 0.0])
             p[2] = P[2] / 2
             e = _rot_z(-sg * PINCH_PSI) @ ex                       # approach direction of this hand
             out[s] = pose(p - e * back, e, Z)
         return out
 
-    yield from move_to(ctx, pinch_at(0.07), seeds=[{sd: np.array(q) for sd, q in cfg["taught"]["plate_pinch"].items()}])
+    approach = pinch_at(0.07)
+    seeds = [{sd: np.array(q) for sd, q in cfg["taught"]["plate_pinch"].items()}]
+    yield from move_to(ctx, approach, seeds=seeds, order=SIDES)
     yield from movel(ctx, pinch_at(0.0), vmax=0.06)
     for s in SIDES:
         ctx.ac.grip_to(s, P[2], FORCE["PLATE"])
@@ -448,7 +503,8 @@ def place_top_cushion(ctx, carton):
     else:
         z_bottom = L["z"] + d["t"] + 0.01 + cfg["items"]["VASE"]["belly_z"][0] + 0.086
     yield from pick_cushion(ctx, carton, "top")
-    yield from place_cushion(ctx, carton, "top", L["nest_y"], z_bottom + 0.005)
+    clearance = 0.005 + (PLATE_TOP_RELEASE_CLEARANCE if carton == "A" else 0.0)
+    yield from place_cushion(ctx, carton, "top", L["nest_y"], z_bottom + clearance)
     yield from home(ctx, ("left",))
 
 
@@ -456,6 +512,7 @@ def place_top_cushion(ctx, carton):
 TIP = 0.018               # closed fingertips reach this far beyond the TCP along the approach axis
 FLAP_F = 4.0              # N normal force of the fingertip on the flap while sweeping
 FLAP_CLEAR = 0.015        # m, fingertip stand-off before it reaches the flap
+FLAP_TILT_TRANSITION = 0.5  # fraction of the sweep used to settle into the fold posture
 
 
 class Flap:
@@ -491,7 +548,7 @@ class Flap:
         return pose(p, appr, k)
 
 
-def sweep(ctx, jobs, tilt, T=6.0, a0=np.radians(90.0), a1=np.radians(-2.0)):
+def sweep(ctx, jobs, tilt, entry_tilts, T=6.0, a0=np.radians(90.0), a1=np.radians(-2.0)):
     """Fold flaps with fingertips on their outer faces: jobs = {side: (Flap, along)}. Both hands share one time base;
     the normal offset of every fingertip is regulated by the admittance law to FLAP_F, so each hand follows its flap
     wherever the crease lets it lie."""
@@ -503,6 +560,7 @@ def sweep(ctx, jobs, tilt, T=6.0, a0=np.radians(90.0), a1=np.radians(-2.0)):
     for k in range(1, n + 1):
         sp = k / n
         a = a0 + (a1 - a0) * (10 * sp ** 3 - 15 * sp ** 4 + 6 * sp ** 5)
+        settle = minjerk(sp / FLAP_TILT_TRANSITION)
         tg = {}
         for sd, (fl, along) in jobs.items():
             f = float(ctx.ac.env_force(sd) @ fl.normal(a))
@@ -511,7 +569,8 @@ def sweep(ctx, jobs, tilt, T=6.0, a0=np.radians(90.0), a1=np.radians(-2.0)):
             if x < retreat_limit:
                 x = retreat_limit
                 adm[sd].x = x
-            tg[sd] = fl.tcp(a, FLAP_CLEAR - x, along, tilt)
+            tool_tilt = entry_tilts[sd] + (tilt - entry_tilts[sd]) * settle
+            tg[sd] = fl.tcp(a, FLAP_CLEAR - x, along, tool_tilt)
             last[sd] = dict(f=f, x=x, target=tg[sd])
         ctx.ac.track(tg)
         yield
@@ -538,9 +597,10 @@ def fold_flaps(ctx, carton):
     ]
     for name, jobs in stages:
         tilt = np.radians(fc[name]["tilt"])
+        entry_tilts = {sd: np.radians(fc[name].get(f"tilt_entry_{sd}", fc[name]["tilt"])) for sd in SIDES}
         seed = [{sd: np.array(fc[name][sd]) for sd in SIDES}]
         stand_off = FLAP_CLEAR + (0.01 if name == "minors" else (0.018 if carton == "A" else 0.0))
-        pre = {sd: fl.tcp(np.radians(90.0), stand_off, along, tilt) for sd, (fl, along) in jobs.items()}   # fits at the sweep start
+        pre = {sd: fl.tcp(np.radians(90.0), stand_off, along, entry_tilts[sd]) for sd, (fl, along) in jobs.items()}
         # the planner sees the standing flaps as obstacles on the way in (a swinging arm must not knock them over); the
         # sweep itself touches them, so their keep-outs are off there
         ctx.ac.set_carton(carton, "flaps_standing" if name == "minors" else "majors_standing", y=cfg["line"]["nest_y"])
@@ -548,7 +608,7 @@ def fold_flaps(ctx, carton):
         yield from wait(ctx, 1.0 if name == "minors" else 0.5)
         yield from move_to(ctx, pre, seeds=seed, order=tuple(fc[name].get("order", ("left", "right"))))
         ctx.ac.set_carton(carton, "majors_folded", y=cfg["line"]["nest_y"])
-        sweep_diag = yield from sweep(ctx, jobs, tilt)
+        sweep_diag = yield from sweep(ctx, jobs, tilt, entry_tilts)
         if name == "majors":
             seam = {}
             for sd, (fl, along) in jobs.items():
@@ -570,6 +630,7 @@ RAIL_LIFT = 0.12
 RAIL_LIFT_SPEED = 0.15
 RAIL_TCP_TOL = 0.002
 RAIL_FOLLOW_TIMEOUT = 7.0
+RAIL_PRESS_N = 12.0
 
 
 def step6_press_follow(ctx, carton):
@@ -583,6 +644,7 @@ def step6_press_follow(ctx, carton):
     sides = SIDES
     start = {sd: ctx.ac.tcp(sd) for sd in sides}
     y_offset = {"left": quarter, "right": -quarter}
+    handoff_y = line["rail_hand_y"]
     force = {sd: Admittance(D=250.0, xmax=0.012) for sd in sides}
     advance = Admittance(D=150.0, xmax=0.05)
     push_lead = 0.06 if carton == "A" else 0.12
@@ -590,7 +652,7 @@ def step6_press_follow(ctx, carton):
     def pressing(sd, y, load):
         fz = ctx.ac.env_force(sd)[2]
         dz = force[sd].step(fz, load, ctx.dt)
-        p = np.array([start[sd].translation()[0], min(y + y_offset[sd], line["rail_hand_y"]), z_press - dz])
+        p = np.array([start[sd].translation()[0], min(y + y_offset[sd], handoff_y[sd]), z_press - dz])
         return mink.SE3.from_rotation_and_translation(start[sd].rotation(), p)
 
     ctx.ac.set_carton(carton, "majors_folded", y=y_start)
@@ -598,7 +660,7 @@ def step6_press_follow(ctx, carton):
         progress = min(1.0, k * ctx.dt / 1.2)
         targets = {}
         for sd in sides:
-            target = pressing(sd, y_start, 12.0)
+            target = pressing(sd, y_start, RAIL_PRESS_N)
             p = (1 - progress) * start[sd].translation() + progress * target.translation()
             targets[sd] = mink.SE3.from_rotation_and_translation(start[sd].rotation(), p)
         ctx.ac.track(targets)
@@ -606,7 +668,6 @@ def step6_press_follow(ctx, carton):
 
     ctx.ac.station.update(gate="down", nest_roller="on")
     t0 = ctx.t
-    handoff_y = line["rail_hand_y"]
     lifted = {sd: None for sd in sides}
     while any(lifted[sd] is None or ctx.t - lifted[sd][1] < RAIL_LIFT / RAIL_LIFT_SPEED for sd in sides):
         elapsed = ctx.t - t0
@@ -621,12 +682,12 @@ def step6_press_follow(ctx, carton):
         for sd in sides:
             if lifted[sd] is None:
                 tcp_y = float(ctx.ac.tcp(sd).translation()[1])
-                if tcp_y >= handoff_y - RAIL_TCP_TOL or ctx.pkt.station["front_under_rails"]:
+                if tcp_y >= handoff_y[sd] - RAIL_TCP_TOL or ctx.pkt.station["front_under_rails"]:
                     ctx.ac.sync(sd)
                     lifted[sd] = (ctx.ac.tcp(sd).translation().copy(), ctx.t)
                     ctx.log(f"{sd} seam released", tcp_y=round(tcp_y, 3), follow_y=round(y, 3))
                 else:
-                    targets[sd] = pressing(sd, y, 12.0)
+                    targets[sd] = pressing(sd, y, RAIL_PRESS_N)
             if lifted[sd] is not None:
                 p0, t_lift = lifted[sd]
                 lift = min(RAIL_LIFT, (ctx.t - t_lift) * RAIL_LIFT_SPEED)

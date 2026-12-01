@@ -24,12 +24,16 @@ def movej(ctx, qgoal, T=2.0):
     ctx.last_movej_err = {s: np.abs(np.asarray(qgoal[s]) - ctx.ac.pkt.q[s]).max() for s in qgoal}
 
 
-def move_to(ctx, targets, T=None, seeds=None, via_home=True, flip_ok=True, order=None):
+def move_to(ctx, targets, T=None, seeds=None, via_home=True, flip_ok=True, order=None, sequential_fallback=False):
     """Static IK to Cartesian targets {side: SE3} (collision limits on), then a joint-space move. A straight joint-space
     line that comes within 3 mm of a collision geometry is routed through the ready posture (the arms' safe waypoint),
     if both legs are clear; otherwise the move is refused."""
     q = ctx.ac.solve(targets, seeds, flip_ok=flip_ok)
     if q is None:
+        if sequential_fallback and len(targets) > 1:
+            for side in order or targets:
+                yield from move_to(ctx, {side: targets[side]}, T, seeds, via_home, flip_ok)
+            return
         raise MotionFailed(f"IK failed for {list(targets)}")
     if order:                                   # one arm after the other: two arms swinging between very different
         for side in order:                      # postures at once can pass through each other

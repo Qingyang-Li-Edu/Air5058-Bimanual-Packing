@@ -105,7 +105,7 @@ class ArmCtrl:
         self.grip_cmd[side] = 0.0 if gap is None else float(255.0 * driver_for_gap(gap) / 0.8)
 
     # ---- command ----
-    def track(self, targets, max_dq=0.06):
+    def track(self, targets, max_dq=0.06, max_lead=LEAD_MAX):
         """targets: {side: SE3}. Sets q_cmd for those sides (other arms hold their last command)."""
         for s, T in targets.items():
             self.ik.tasks[s].set_target(T)
@@ -128,7 +128,7 @@ class ArmCtrl:
                          -max_dq, max_dq)
             # integrate the *command* (integral action), keep it within a band around the encoders (see LEAD_MAX); a
             # blocked arm winds the command up, so contact skills call `sync` before they let go
-            self.q_cmd[s] = np.clip(self.q_cmd[s] + dq, self.pkt.q[s] - LEAD_MAX, self.pkt.q[s] + LEAD_MAX)
+            self.q_cmd[s] = np.clip(self.q_cmd[s] + dq, self.pkt.q[s] - max_lead, self.pkt.q[s] + max_lead)
         return self.cmd()
 
     def cmd(self):

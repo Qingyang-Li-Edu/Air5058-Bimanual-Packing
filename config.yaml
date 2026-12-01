@@ -61,7 +61,8 @@ line:                     # carton line along +y (one way)
   rail_y: [0.36, 0.72]    # top flap hold-down rails; the lead-in (from y=0.30) starts beyond the front minor flap held open
                           # at 140 deg (reaches y=0.21 for carton A) so a carton at the station never touches it
   rail_lead: 0.06         # length of the inclined lead-in in front of rail_y[0]
-  rail_hand_y: 0.24       # TCP handoff line, leaving 10 mm for tracking error before y=0.25
+  rail_hand_y: {left: 0.24, right: 0.225} # TCP handoff lines; rear coupler extends farther downstream
+  rail_top_clearance: 0.005 # clearance above the closed carton roof for tilt during the lead-in
   rail_handoff_depth: 0.05 # carton leading edge travels this far under the horizontal rail
   sealer_y: 0.65          # far enough that the left wrist, folding the +y minor, does not reach the gantry beam
   exit_y: 0.85
@@ -130,5 +131,5 @@ fold:                     # flap-folding postures (experiments/teach_fold.py): t
     minors: {tilt: 20, left: [0.1174, -1.4726, 2.3798, -2.1667, -2.7741, -1.2387], right: [-0.7982, -0.9548, 2.0541, -0.6291, -0.8554, -3.4633]}
     majors: {assign: LF, tilt: 0, order: [left, right], left: [-0.416, -0.5457, 0.8571, -0.3114, -1.9868, -3.1416], right: [0.7437, -1.9009, 2.7786, -0.8776, 2.3145, 0.0]}
   B:
-    minors: {tilt: 10, left: [0.0454, -1.3777, 2.4484, -2.3928, -2.9591, -1.3181], right: [-0.7433, -0.6312, 2.2084, 1.8193, 0.7597, -0.1867]}
+    minors: {tilt: 10, tilt_entry_left: 20, left: [0.0375, -1.4616, 2.4387, -2.4478, -2.7907, -1.4639], right: [-0.7433, -0.6312, 2.2084, 1.8193, 0.7597, -0.1867]}
     majors: {assign: LN, tilt: -20, order: [right, left], left: [-2.2805, -1.1842, 2.6675, -0.9731, -0.7772, -0.3799], right: [0.0842, -0.7285, 0.9787, -0.6004, -1.4917, 3.1704]}   # re-taught with the own-arm self-collision pair (the old seed put the upper arm into the gripper base)

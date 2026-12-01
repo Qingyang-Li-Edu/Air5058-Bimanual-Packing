@@ -308,7 +308,7 @@ def _static_cell(spec, cfg):
                 material="steel", friction=[0.4, 0.005, 0.0001], **HARD)
     # flap hold-down rails over the outbound rollers, with an inclined lead-in
     r0, r1 = L["rail_y"]
-    zr = L["z"] + max(carton_dims(cfg, c)["closed_top"] for c in "AB") + 0.002 + 0.006
+    zr = L["z"] + max(carton_dims(cfg, c)["closed_top"] for c in "AB") + L["rail_top_clearance"] + 0.006
     lead, rise = L["rail_lead"], 0.04
     half_width, thickness = 0.01, 0.012
     # One convex profile leaves no vertical collision face at the ramp-to-flat transition.

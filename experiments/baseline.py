@@ -32,7 +32,7 @@ class ForceTrace:
                            for g in range(world.model.ngeom)]
         self.stage_t = ctx.t
         self.peak = {}
-        self.rail_contacts = set()
+        self.rail_contacts = {}
         self.fixture_peaks = {}
 
     def reset(self):
@@ -54,7 +54,7 @@ class ForceTrace:
                             or b in w.item_gids and a not in w.pad_side)
             fixture = next((name for name in names if name.startswith(("rail", "sealer", "line_end"))), None)
             if fixture and any(name.startswith(("left/", "right/")) for name in names) and contact.efc_address >= 0:
-                self.rail_contacts.add(" ~ ".join(names))
+                self.rail_contacts.setdefault(" ~ ".join(names), float(w.data.time))
             if item_contact or (self.trace and fixture):
                 mujoco.mj_contactForce(w.model, w.data, i, force)
                 if item_contact:
@@ -82,7 +82,7 @@ def run_episode(seed, stages=None, snapshot=None, trace=False):
         load_snapshot(snapshot, w, ctx)
     monitor = ForceTrace(w, ctx, trace)
     w._monitor_item_force = monitor
-    result = dict(seed=seed, kind=w.kind, stages={}, fixture_contacts=[], error=None)
+    result = dict(seed=seed, kind=w.kind, stages={}, fixture_contacts=[], fixture_contact_stages={}, error=None)
     try:
         def flaps():
             return {name.rsplit("_", 1)[1]: round(float(np.degrees(w.data.qpos[f["qadr"]])), 3)
@@ -95,8 +95,10 @@ def run_episode(seed, stages=None, snapshot=None, trace=False):
                 run_skills((stage,), w, ctx, c)
             finally:
                 result["stages"][stage] = monitor.peak
+                if monitor.rail_contacts:
+                    result["fixture_contact_stages"][stage] = dict(monitor.rail_contacts)
+                    print(f"BASELINE fixture contacts seed={seed} stage={stage}: {monitor.rail_contacts}", flush=True)
                 if stage == "step6":
-                    result["fixture_contacts"] = sorted(monitor.rail_contacts)
                     result["fixture_peaks"] = monitor.fixture_peaks
                     result["release_events"] = [(t, msg, data) for t, msg, data in ctx.events if "seam released" in msg]
             if stage == "step5":
@@ -108,6 +110,7 @@ def run_episode(seed, stages=None, snapshot=None, trace=False):
     except Exception as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"
     finally:
+        result["fixture_contacts"] = sorted({pair for contacts in result["fixture_contact_stages"].values() for pair in contacts})
         result["sealed"] = bool(w.taped)
         result["exit"] = bool(w.status()["carton_at_exit"])
         result["final_flaps"] = flaps()
