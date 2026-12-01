@@ -807,3 +807,20 @@ Step 3 落箱成功 11/20 (55%)，Step 4 pad 11/20(均随 Step 3)，20/20 流程
 | VASE | step6 | 2.44, 2.49, 3.69, 3.69, 3.81 |
 
 - 下一轮先复测 PLATE 1 和 11 的滑边降载，再用同一十种子基线验证裕度。之后接入全流程状态机和 F1/F2 故障模型。
+
+## 2026-12-01：PLATE 滑边安全裕度诊断
+- 原安全基线为 `40edfcb`。PLATE 1 在 t=95.576 s、第 3 轮 drag 达 6.927 g，盘心 x=0.39569 m，倾角 0.011°，最近控制采样左/右指 fz 为 25.17/2.28 N。10 ms 窗内皮带、桌面分别对盘体施加 37.19/19.66 N。
+- PLATE 11 在 t=49.444 s、第 1 轮 drag 达 6.781 g，盘心 x=0.46993 m，倾角 0.007°。最近控制采样左/右为 10.22/−0.07 N，下一控制采样右指达 21.74 N。10 ms 窗内主要接触为皮带对盘体 45.41 N，发生在右侧短暂失载后。逐 2 ms 日志为 `out/v1/plate_slide_diagnosis_1.log` 和 `out/v1/plate_slide_diagnosis_11.log`。
+- 方案 0：4 N 力目标，0.6 s 渐升，最低进给比例 1，关节超前连续区间 0.018–0.025 rad。边界实测 1=5.265 g、11=6.005 g。
+- 方案 1：4.5 N 力目标，0.6 s 渐升，最低进给比例 0.8，关节超前连续区间 0.017–0.023 rad。边界实测 1=5.738 g、11=5.981 g。
+- 方案 2：4 N 力目标，1 s 渐升，最低进给比例 0.6，关节超前连续区间 0.017–0.023 rad。边界实测 1=5.039 g、11=6.510 g。
+- 试验在实验进程内替换控制参数，未写入正式技能。未达到原五例均低于 5.5 g 的验收条件，盲测种子尚未使用，暂缓物理撑盖及故障模型集成。下轮优先验证法向指令超前和失载后的再接触速度。
+
+- 再接触候选采用按载荷降低通用关节超前、限制导纳下降速度的策略。可复测的降载组合在 PLATE 1/11 达 3.925/4.650 g，但两例未在四轮内完成移位；日志 `out/v1/plate_slide_recontact_profiles.log`。
+- 单独限制指令在 TCP 世界向下方向的超前量，保留原位置伺服的水平推进能力。四组候选边界结果见 `out/v1/plate_slide_normal_lead.log`。方案 1 1=5.596 g、方案 2 11=4.694 g（MotionFailed: slide-to-edge: plate not at the edge after the allowed rounds）、方案 0 11=4.097 g（MotionFailed: slide-to-edge: plate not at the edge after the allowed rounds）、方案 0 1=4.437 g、方案 2 1=4.674 g、方案 1 11=5.920 g、方案 3 1=5.596 g、方案 3 11=4.694 g（MotionFailed: slide-to-edge: plate not at the edge after the allowed rounds）。
+- 目前尚未取得原五例均完成夹取且滑边低于 5.5 g 的可提交控制方案。后续继续验证失载后的接触保持和四轮移位裕度。盲测留到控制方案冻结后。
+
+## 2026-12-01：PLATE 滑边候选复核结论
+- 追加候选日志为 `out/v1/plate_slide_recontact_profiles.log`、`out/v1/plate_slide_normal_lead.log`、`out/v1/plate_slide_regrip_margin.log` 和 `out/v1/plate_slide_margin_formal_v2.log`。候选 5 在局部 PLATE 试验中将滑边峰值降至约 4.05–5.28 g，但正式五种子中仍有后续步骤退化，PLATE 9 顶垫未就位，未满足完整安全门。
+- 正式控制改动已撤回，当前代码仍为已提交的 10/10 基线。保留 PLATE 1/11 的 2 ms 峰值诊断日志，盲测种子尚未运行，物理撑盖和状态机/故障模型集成继续暂缓。
+- 回归 `pytest tests -q` 实测 20 passed，日志为 `out/v1/pytest_slide_margin_revert.log`。
