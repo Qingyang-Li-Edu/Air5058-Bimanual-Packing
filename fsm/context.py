@@ -29,6 +29,7 @@ class Ctx:
         self.vision_timeout = None      # development skills do not gate on fresh frames
         self.admittance = True
         self.held = {}                  # side -> pose of the held object in that gripper's TCP frame
+        self.vase_pick = None           # reversible neck TCP pose above the original table support
         self.plate_lift = None          # reversible waypoint before the plate pitch
         self.verify_seat = False       # set when a protective stop interrupts a held load
         self.hook = None                # development hook: called with a label at selected moments (never feeds the controller)

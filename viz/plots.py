@@ -27,7 +27,7 @@ def make_all(out_dir, name="run", keyframes=None):
     ev = json.load(open(f"{out_dir}/{name}_events.json"))
     t, state, names = d["t"], d["state"], list(d["state_names"])
     faults = [(f[0], f[1]) for f in ev["faults"] if f[1] in ("F1_collision", "F2_blackout_start")]
-    recov = [e[0] for e in ev["events"] if e[1] == "recovery started"]
+    recov = [e[0] for e in ev["events"] if e[1] in ("recovery started", "protective recovery started")]
 
     # ---- 3D end-effector trajectories ----
     fig = plt.figure(figsize=(8, 6.5))
@@ -48,18 +48,27 @@ def make_all(out_dir, name="run", keyframes=None):
     fig.tight_layout(); fig.savefig(f"{out_dir}/fig_traj3d.png", dpi=160); plt.close(fig)
 
     # ---- error evolution ----
-    fig, axs = plt.subplots(4, 1, figsize=(10, 9.5), sharex=True)
+    has_item_force = "item_force_N" in d
+    fig, axs = plt.subplots(5 if has_item_force else 4, 1, figsize=(10, 11 if has_item_force else 9.5), sharex=True)
     for s in ("left", "right"):
         axs[0].plot(t, d[f"err_{s}"] * 1000, color=COL[s], lw=0.9, label=f"{s}")
     axs[0].set_ylabel("robot-target\nposition error [mm]"); axs[0].set_yscale("symlog", linthresh=5); axs[0].legend(fontsize=8)
     for s in ("left", "right"):
         axs[1].plot(t, d[f"rot_{s}"], color=COL[s], lw=0.9)
     axs[1].set_ylabel("robot-target\norientation error [deg]"); axs[1].set_yscale("symlog", linthresh=2)
-    axs[2].plot(t, d["item_err"] * 1000, color="tab:green", lw=0.9)
+    item_err = np.where(d["held"], np.nan, d["item_err"]) if "held" in d else d["item_err"]
+    axs[2].plot(t, item_err * 1000, color="tab:green", lw=0.9)
     axs[2].set_ylabel("item pose error\n(estimate vs GT) [mm]"); axs[2].set_yscale("symlog", linthresh=5)
     for s in ("left", "right"):
         axs[3].plot(t, d[f"force_{s}"], color=COL[s], lw=0.9, label=f"{s} wrist force")
-    axs[3].set_ylabel("env. force [N]"); axs[3].set_xlabel("time [s]"); axs[3].legend(fontsize=8)
+    axs[3].set_ylabel("env. force [N]")
+    axs[3].legend(fontsize=8)
+    if has_item_force:
+        axs[4].plot(d["force_t"], d["item_force_N"], color="tab:purple", lw=0.9, label="item contact")
+        axs[4].axhline(float(d["F_crack"]), color="tab:red", ls="--", label="F_crack")
+        axs[4].set_ylabel(f"{float(d['force_window_s']) * 1000:g} ms average\ncontact force [N]")
+        axs[4].legend(fontsize=8)
+    axs[-1].set_xlabel("time [s]")
     for ax in axs:
         segs = _shade(ax, t, state, names)
         for tf, _ in faults:

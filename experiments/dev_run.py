@@ -116,7 +116,6 @@ def run_skills(names, w, ctx, c):
             run(w, ctx, sk.grasp_vase(ctx))
             print("  GT vase", w.data.body("item").xpos.round(3), "pads", w.pinching(), "peak g", round(w.item_force_peak / (w.ep["mass"] * 9.81), 1))
         if name == "vinsert":
-            ctx.ac.station["carton_advance"] = "go"
             run(w, ctx, sk.insert_vase(ctx))
             print("  GT vase", w.data.body("item").xpos.round(3), "seated", gt.item_seated(w, "B"), "peak g", round(w.item_force_peak / (w.ep["mass"] * 9.81), 1))
         if name == "step1":

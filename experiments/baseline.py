@@ -1,8 +1,8 @@
 """Fault-free Step 1-6 regression with per-stage force and contact attribution."""
 import argparse
+import json
 from collections import Counter, deque
 from concurrent.futures import ProcessPoolExecutor, as_completed
-import json
 from multiprocessing import get_context
 
 import mujoco

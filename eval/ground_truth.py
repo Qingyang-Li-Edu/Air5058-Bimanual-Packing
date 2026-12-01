@@ -39,10 +39,11 @@ def item_seated(world, c):
 
 def item_intact(world):
     """Peak windowed contact force on the item, in units of its weight, below crack.g_crack."""
-    g = world.item_force_peak / (world.ep["mass"] * 9.81)
-    return bool(g < world.cfg["crack"]["g_crack"]), dict(peak_N=round(world.item_force_peak, 1), peak_g=round(g, 2),
-                                                         g_crack=world.cfg["crack"]["g_crack"],
-                                                         peak_t=world.item_force_peak_t)
+    weight = world.ep["mass"] * 9.81
+    g = world.item_force_peak / weight
+    limit = world.cfg["crack"]["g_crack"]
+    return bool(g < limit), dict(peak_N=round(world.item_force_peak, 1), peak_g=round(g, 2),
+                                g_crack=limit, F_crack=limit * weight, peak_t=world.item_force_peak_t)
 
 
 def score(world):

@@ -383,13 +383,14 @@ def hang_plate(ctx):
     ctx.log("plate hanging", tcp_z=round(float(ctx.ac.tcp("left").translation()[2]), 3))
 
 
-def touch_down(ctx, targets, v=0.02, f_stop=4.0, max_drop=0.06):
+def touch_down(ctx, targets, v=0.02, f_stop=4.0, max_drop=0.06, load_sides=None):
     """Lower both hands straight down from `targets` ({side: SE3}) at v until the wrist F/Ts see the load come off
     (plate/vase touching the seat) with f_stop total, or max_drop is used up. Returns the drop actually made."""
+    load_sides = targets if load_sides is None else load_sides
     drop = 0.0
     while drop < max_drop:
         drop += v * ctx.dt
-        f = sum(ctx.ac.env_force(s)[2] for s in targets)
+        f = sum(ctx.ac.env_force(s)[2] for s in load_sides)
         if f > f_stop:
             break
         ctx.ac.track({s: mink.SE3.from_rotation_and_translation(T.rotation(), T.translation() - [0, 0, drop])
@@ -439,6 +440,27 @@ BRACE_D = 800.0           # N s/m, admittance damping of the brace approach
 BRACE_T = 6.0             # s, time allowed to establish the brace force
 BRACE_Z = 0.08            # TCP height of the bracing fingertips on the belly
 BRACE_CLOSE = X           # closing axis of the bracing hand
+BRACE_TRAVEL = 0.03
+BRACE_CARRY_TRAVEL = 0.008
+BRACE_CARRY_K = 250.0
+BRACE_CARRY_D = 150.0
+BRACE_CARRY_FORCE = 0.8
+BRACE_CARRY_SPEED = 0.10
+VASE_LIFT = 0.10
+OVER_CARTON = 0.015      # foot clearance above the major flap tips
+VASE_RIM_CLEARANCE = 0.02
+VASE_SEAT_CLEARANCE = 0.02
+VASE_SEAT_TRAVEL = 0.05
+VASE_SEAT_SPEED = 0.012
+VASE_SEAT_TOUCH_N = 2.0
+
+
+def vase_carton_heights(cfg):
+    d = carton_dims(cfg, "B")
+    rim = cfg["line"]["z"] + d["ztop"]
+    tips = rim + d["t"] + d["fd"] * np.sin(np.radians(cfg["cartons"]["holder_deg"]))
+    seat = cfg["line"]["z"] + d["t"] + 0.02
+    return rim, tips, seat
 
 
 def grasp_vase(ctx):
@@ -449,7 +471,11 @@ def grasp_vase(ctx):
     cfg, est = ctx.cfg, ctx.est
     v = cfg["items"]["VASE"]
     V, brace = 2 * v["neck_r"], v["belly_r"] + 0.013
-    ctx.ac.set_carton("B", "open", y=cfg["line"]["pre_y"])
+    if ctx.pkt.station.get("carton_advancing"):
+        yield from wait_status(ctx, "carton_at_station")
+    line = cfg["line"]
+    y_box = line["nest_y"] if ctx.pkt.station.get("carton_at_station") else line["pre_y"]
+    ctx.ac.set_carton("B", "open", y=y_box)
     ctx.ac.grip_open("left")
     ctx.ac.grip_to("right", 0.0, FORCE["VASE"])
     yield from wait(ctx, 0.8)
@@ -463,7 +489,7 @@ def grasp_vase(ctx):
     yield from wait(ctx, 1.0)
     if not 0.6 * V < ctx.ac.gap("left") < 1.3 * V:
         raise GripLost(f"neck gripper gap {ctx.ac.gap('left') * 1e3:.1f} mm, expected about {V * 1e3:.0f} mm")
-    adm = Admittance(D=BRACE_D, xmax=0.03, enabled=ctx.admittance)
+    adm = Admittance(D=BRACE_D, xmax=BRACE_TRAVEL, enabled=ctx.admittance)
     base = ctx.ac.tcp("right")
     f = 0.0
     for _ in range(int(BRACE_T / ctx.dt)):
@@ -479,19 +505,26 @@ def grasp_vase(ctx):
                 "rel_right": ctx.ac.tcp("left").inverse() @ ctx.ac.tcp("right")}
     ctx.hold_armed = True
     ctx.brace_armed = True
-    left0, lift, T = ctx.ac.tcp("left"), 0.10, 2.5
+    left0, T = ctx.ac.tcp("left"), 2.5
+    ctx.vase_pick = left0
     n = int(T / ctx.dt)
-    for k in range(1, n + 1):
-        sp = k / n
-        dz = lift * (10 * sp ** 3 - 15 * sp ** 4 + 6 * sp ** 5)
+    for k in range(1, n + int(0.6 / ctx.dt) + 1):
+        dz = VASE_LIFT * minjerk(k / n)
         up = mink.SE3.from_translation(np.array([0, 0, dz]))
         x = adm.step(-ctx.ac.env_force("right")[1], BRACE_F, ctx.dt)
         ctx.ac.track({"left": up @ left0, "right": up @ base @ mink.SE3.from_translation(np.array([0, 0, x]))})
         yield
-    ctx.brace_armed = False
-    yield from wait(ctx, 0.6)
     ctx.ac.payload["left"] = -float(ctx.ac.env_force_raw("left")[2])
-    ctx.log("vase lifted", payload_N=round(ctx.ac.payload["left"], 1), brace_N=round(f, 1))
+    ctx.log("vase lifted", payload_N=round(ctx.ac.payload["left"], 1),
+            brace_N=round(float(-ctx.ac.env_force("right")[1]), 1))
+
+
+def withdraw_vase_brace(ctx):
+    line = ctx.cfg["line"]
+    away = pose([line["x"], line["nest_y"] - 0.16, 0.20], Y, BRACE_CLOSE)
+    ctx.brace_armed = False
+    ctx.log("vase brace withdrawing")
+    yield from movel(ctx, {"right": away}, vmax=0.10, flip_ok=False)
 
 
 def insert_vase(ctx):
@@ -499,32 +532,49 @@ def insert_vase(ctx):
     rim, lower the foot into the bottom insert's recess until the neck hand's F/T feels the load come off, let go."""
     ctx.step_name = "STEP3_INSERT_VASE"
     cfg = ctx.cfg
-    L, v = cfg["line"], cfg["items"]["VASE"]
-    d = carton_dims(cfg, "B")
+    L = cfg["line"]
+    if ctx.pkt.station.get("carton_at_prestation"):
+        yield from request(ctx, carton_advance="go")
     ctx.ac.set_carton("B", "open", y=L["nest_y"])
     rel = ctx.held["rel_right"]
-    rim = L["z"] + d["ztop"]
-    tips = rim + d["t"] + d["fd"] * np.sin(np.radians(cfg["cartons"]["holder_deg"]))
+    rim, tips, z_seat = vase_carton_heights(cfg)
 
     def left_at(z_foot):
         return pose([L["x"], L["nest_y"], z_foot + NECK_Z], DOWN, X)
 
-    over = left_at(tips + 0.015)
-    yield from move_to(ctx, {"left": over, "right": over @ rel}, flip_ok=False)
-    yield from wait_status(ctx, "carton_at_station", timeout=30.0)
-    ready = left_at(rim + 0.02)
-    yield from movel(ctx, {"left": ready, "right": ready @ rel}, vmax=0.05, flip_ok=False)
-    away = pose([L["x"], L["nest_y"] - 0.16, 0.20], Y, BRACE_CLOSE)
-    ctx.brace_armed = False
-    yield from movel(ctx, {"right": away}, vmax=0.10, flip_ok=False)         # brace off, the neck hand carries alone
+    over = left_at(tips + OVER_CARTON)
+    # Centre the transport spring at the brace measured at pickup, limiting tilt from sustained lateral creep.
+    adm = Admittance(D=BRACE_CARRY_D, K=BRACE_CARRY_K, xmax=BRACE_CARRY_TRAVEL, enabled=ctx.admittance)
+    over_targets = {"left": over, "right": over @ rel}
+    adm.reset(float(np.clip((ctx.ac.tcp("right").translation() - (ctx.ac.tcp("left") @ rel).translation())[1],
+                            -BRACE_CARRY_TRAVEL, BRACE_CARRY_TRAVEL)))
+
+    def brace_targets(_, targets):
+        offset = adm.step(-ctx.ac.env_force("right")[1], BRACE_CARRY_FORCE, ctx.dt)
+        right = targets["left"] @ rel
+        return {**targets, "right": mink.SE3.from_translation(np.array([0, offset, 0])) @ right}
+
+    yield from movel(ctx, over_targets, vmax=BRACE_CARRY_SPEED, per_tick=brace_targets, flip_ok=False)
+    for _ in wait_status(ctx, "carton_at_station", timeout=30.0):
+        ctx.ac.track(brace_targets(ctx.t, over_targets))
+        yield
+    ready = left_at(rim + VASE_RIM_CLEARANCE)
+    yield from movel(ctx, {"left": ready, "right": ready @ rel}, vmax=0.05, per_tick=brace_targets, flip_ok=False)
+    yield from withdraw_vase_brace(ctx)
     yield from wait(ctx, 0.5)
     ctx.ac.payload["left"] = -float(ctx.ac.env_force_raw("left")[2])
-    z_seat = L["z"] + d["t"] + 0.01 + 0.01                                   # foot on the recess floor
-    yield from movel(ctx, {"left": left_at(z_seat + 0.02)}, vmax=0.03, flip_ok=False)
-    yield from touch_down(ctx, {"left": left_at(z_seat + 0.02)}, v=0.012, f_stop=2.0, max_drop=0.05)
+    approach = left_at(z_seat + VASE_SEAT_CLEARANCE)
+    yield from movel(ctx, {"left": approach}, vmax=0.03, flip_ok=False)
+    yield from touch_down(ctx, {"left": approach}, v=VASE_SEAT_SPEED,
+                          f_stop=VASE_SEAT_TOUCH_N, max_drop=VASE_SEAT_TRAVEL)
+    yield from release_vase(ctx)
+
+
+def release_vase(ctx):
+    """Release the neck inside the carton with just enough opening to clear the lip."""
     ctx.hold_armed = False
     ctx.ac.sync("left")
-    ctx.ac.grip_open("left", 2 * v["neck_r"] + 0.012)
+    ctx.ac.grip_open("left", 2 * ctx.cfg["items"]["VASE"]["neck_r"] + 0.012)
     yield from wait(ctx, 1.0)
     ctx.ac.payload["left"] = 0.0
     up = ctx.ac.tcp("left")
@@ -532,7 +582,7 @@ def insert_vase(ctx):
                      vmax=0.08, flip_ok=False)
     ctx.ac.grip_open("left")
     ctx.ac.grip_open("right")
-    ctx.held = {}
+    ctx.held.clear()
 
 
 def place_top_cushion(ctx, carton):
@@ -594,7 +644,11 @@ class Flap:
         return pose(p, appr, k)
 
 
-def sweep(ctx, jobs, tilt, entry_tilts, T=6.0, a0=np.radians(90.0), a1=np.radians(-2.0)):
+FLAP_START_ANGLE = np.radians(90.0)
+FLAP_END_ANGLE = np.radians(-2.0)
+
+
+def sweep(ctx, jobs, tilt, entry_tilts, T=6.0, a0=FLAP_START_ANGLE, a1=FLAP_END_ANGLE):
     """Fold flaps with fingertips on their outer faces: jobs = {side: (Flap, along)}. Both hands share one time base;
     the normal offset of every fingertip is regulated by the admittance law to FLAP_F, so each hand follows its flap
     wherever the crease lets it lie."""
@@ -658,7 +712,7 @@ def fold_flaps(ctx, carton):
         sweep_diag = yield from sweep(ctx, jobs, tilt, entry_tilts)
         if name == "majors":
             seam = {}
-            for sd, (fl, along) in jobs.items():
+            for sd in jobs:
                 last = sweep_diag["last"][sd]
                 err = float(np.linalg.norm(ctx.ac.tcp(sd).translation() - last["target"].translation()))
                 seam[sd] = dict(err_mm=round(err * 1e3, 1), adm_x_mm=round(last["x"] * 1e3, 1),

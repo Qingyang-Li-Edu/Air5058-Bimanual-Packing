@@ -1,9 +1,9 @@
 """Seeded v1.0 trials and paired ablations."""
 import argparse
 import contextlib
-from concurrent.futures import ProcessPoolExecutor, as_completed
 import io
 import json
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from multiprocessing import get_context
 from pathlib import Path
 
@@ -50,7 +50,7 @@ def run_one(seed, f1=True, f2=True, recovery=True, ablate=None, f2_persistent=Fa
                  recoveries=sum(name in ("recovery succeeded", "protective stop reset") for _, name, _ in ctx.events),
                  protective_stops=sum(name == "F1_protective_stop" for _, name, _ in w.faults.events),
                  protective_resets=sum(name == "station_protective_reset" for _, name, _ in w.faults.events),
-                 grasp_recoveries=sum(name == "recovery succeeded" for _, name, _ in ctx.events),
+                 grasp_recoveries=sum(name == "product regrasped" for _, name, _ in ctx.events),
                  waits=sum(name == "WAIT_SENSOR" for _, name, _ in ctx.events),
                  resumed=sum(name == "sensor ready" for _, name, _ in ctx.events),
                  f1=[dict(t=round(t, 3), **kw) for t, name, kw in w.faults.events if name == "F1_collision"],
@@ -70,9 +70,10 @@ def run_one(seed, f1=True, f2=True, recovery=True, ablate=None, f2_persistent=Fa
         w.close()
 
 
-def _trial(seed, recovery, ablate, f1, f2, f2_persistent):
+def _trial(seed, recovery, ablate, f1, f2, f2_persistent, out, video):
     with contextlib.redirect_stdout(io.StringIO()):
-        return run_one(seed, f1=f1, f2=f2, recovery=recovery, ablate=ablate, f2_persistent=f2_persistent)
+        return run_one(seed, f1=f1, f2=f2, recovery=recovery, ablate=ablate, f2_persistent=f2_persistent,
+                       out=out, video=video)
 
 
 def summarize(rows):
@@ -101,6 +102,7 @@ def main():
     parser.add_argument("--ablate", choices=("nofilter", "noadm"))
     parser.add_argument("--f2-persistent", action="store_true")
     parser.add_argument("--compare", action="store_true", help="Run the same seeds in all four modes")
+    parser.add_argument("--video", action="store_true", help="Also render a HUD video for every trial")
     parser.add_argument("--out", type=Path, default=Path("out/v1/batch"))
     args = parser.parse_args()
     seeds = range(args.start, args.start + args.n)
@@ -109,9 +111,14 @@ def main():
     results = {ablate or ("full" if recovery else "no-recovery"): [] for recovery, ablate in modes}
     args.out.mkdir(parents=True, exist_ok=True)
     with ProcessPoolExecutor(args.workers, mp_context=get_context("spawn")) as pool:
-        jobs = {pool.submit(_trial, seed, recovery, ablate, args.f1, args.f2, args.f2_persistent):
-                ablate or ("full" if recovery else "no-recovery")
-                for recovery, ablate in modes for seed in seeds}
+        jobs = {}
+        for recovery, ablate in modes:
+            mode = ablate or ("full" if recovery else "no-recovery")
+            for seed in seeds:
+                trial_out = args.out / mode / f"seed_{seed}"
+                job = pool.submit(_trial, seed, recovery, ablate, args.f1, args.f2, args.f2_persistent,
+                                  trial_out, args.video)
+                jobs[job] = mode
         for job in as_completed(jobs):
             mode = jobs[job]
             row = job.result()

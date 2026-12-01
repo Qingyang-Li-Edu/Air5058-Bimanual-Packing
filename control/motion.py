@@ -98,7 +98,8 @@ def movel(ctx, targets, T=None, vmax=0.2, per_tick=None, flip_ok=True):
         ctx.ac.track(tg)
         yield
     for _ in range(int(0.2 / ctx.dt)):
-        ctx.ac.track({s: (per_tick(T, {s: segs[s].at(T) for s in segs})[s] if per_tick else segs[s].at(T)) for s in segs})
+        tg = {s: seg.at(T) for s, seg in segs.items()}
+        ctx.ac.track(per_tick(T, tg) if per_tick else tg)
         yield
 
 

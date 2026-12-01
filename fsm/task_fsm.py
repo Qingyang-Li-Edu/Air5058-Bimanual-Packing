@@ -12,11 +12,16 @@ MAX_REGRASP = 2
 GRIP_LIMITS = (0.50, 1.55)
 BRACE_LOST_N = 0.35
 BRACE_IMPACT_N = 20.0
+BRACE_RECONTACT_S = 0.6
+BRACE_REL_P = 0.015
+BRACE_REL_R = np.radians(10)
+VASE_RETURN_SPEED = 0.06
+VASE_RECOVERY_SEAT_XY = 0.008
+VASE_TABLE_MARGIN = 0.005
 TRACK_ERR = 0.030
 DISTURBANCE_S = 0.20
 IMPULSE_SETTLE_S = 0.36
 VISION_FRESH_S = 0.5
-RECOVERY_TABLE_LIMIT = 0.16
 RECOVERY_TABLE_SPEED = 0.015
 RECOVERY_TOUCH_N = 1.5
 RESET_TIMEOUT = 3.0
@@ -41,8 +46,19 @@ def _hold_problem(ctx):
             return f"{side} jaw gap {1000 * gap:.1f} mm"
     if ctx.brace_armed:
         contact = -ctx.ac.env_force("right")[1]
-        if contact < BRACE_LOST_N or contact > BRACE_IMPACT_N:
-            return f"right brace force {contact:.2f} N"
+        if contact < BRACE_LOST_N:
+            return f"right brace unloading ({contact:.2f} N)"
+        if contact > BRACE_IMPACT_N:
+            return f"right brace impact ({contact:.2f} N)"
+        left, right = ctx.ac.tcp("left"), ctx.ac.tcp("right")
+        ref = ctx.held["rel_right"]
+        if all(ctx.t - ctx.ac.last_target_t.get(s, -np.inf) <= 2 * ctx.dt for s in skills.SIDES):
+            ref = ctx.ac.last_target["left"].inverse() @ ctx.ac.last_target["right"]
+        error = ref.inverse() @ left.inverse() @ right
+        translation = np.linalg.norm(error.translation())
+        rotation = np.linalg.norm(error.rotation().log())
+        if translation > BRACE_REL_P or rotation > BRACE_REL_R:
+            return f"brace relative TCP error {translation * 1000:.1f} mm / {np.degrees(rotation):.1f} deg"
     return None
 
 
@@ -72,6 +88,8 @@ def supervision(recovery=True):
             ctx.ac.sync()
             stop_since, issue_since = None, None
             ctx.log("protective stop reset")
+            if ctx.hold_armed and ctx.kind == "VASE":
+                return skills.GripLost("vase held during protective stop")
             issue = _hold_problem(ctx)
             if ctx.hold_armed and ctx.kind == "PLATE" and ctx.plate_lift is not None and ctx.state == "STEP2":
                 return skills.GripLost(issue or "plate suspended during protective stop")
@@ -89,7 +107,7 @@ def supervision(recovery=True):
             issue_since = None
         elif issue_since is None:
             issue_since = ctx.t
-        elif ctx.t - issue_since >= DISTURBANCE_S:
+        elif ctx.t - issue_since >= (BRACE_RECONTACT_S if issue.startswith("right brace unloading") else DISTURBANCE_S):
             issue_since = None
             return skills.GripLost(issue)
         return None
@@ -97,11 +115,69 @@ def supervision(recovery=True):
     return monitor
 
 
+def _set_down_vase(ctx, braced, foot):
+    """Return a retained vase to support while preserving the available grasp."""
+    line = ctx.cfg["line"]
+    if ctx.pkt.station.get("carton_advancing"):
+        yield from skills.wait_status(ctx, "carton_at_station")
+    at_station = ctx.pkt.station.get("carton_at_station")
+    ctx.ac.set_carton("B", "open", y=line["nest_y"] if at_station else line["pre_y"])
+    left = ctx.ac.tcp("left")
+    rim, tips, seat = skills.vase_carton_heights(ctx.cfg)
+    if braced:
+        pick = ctx.vase_pick
+        radius = ctx.cfg["items"]["VASE"]["belly_r"] + VASE_TABLE_MARGIN
+        x, y = pick.translation()[:2]
+        if x - radius <= ctx.cfg["table"]["edge_x"] or abs(y) + radius >= ctx.cfg["infeed"]["y_half"]:
+            raise TaskAbort("no supported VASE table return pose")
+        # First clear the open major flaps with a pure vertical move from the measured pose.
+        lift = max(0.0, max(tips + skills.OVER_CARTON, skills.VASE_LIFT) - foot[2])
+        up = mink.SE3.from_translation(np.array([0, 0, lift]))
+        if lift > 0:
+            yield from movel(ctx, {s: up @ ctx.ac.tcp(s) for s in skills.SIDES},
+                             vmax=VASE_RETURN_SPEED, flip_ok=False)
+        z = ctx.ac.tcp("left").translation()[2]
+        cleared_foot_z = z + foot[2] - left.translation()[2]
+        if at_station and cleared_foot_z < tips + skills.OVER_CARTON:
+            raise TaskAbort("VASE recovery lift did not clear the carton")
+        table = mink.SE3.from_rotation_and_translation(pick.rotation(), np.array([x, y, z]))
+        rel = ctx.held["rel_right"]
+        ctx.log("vase returning above flaps", foot_z=round(float(cleared_foot_z), 3))
+        yield from movel(ctx, {"left": table, "right": table @ rel}, vmax=VASE_RETURN_SPEED, flip_ok=False)
+        targets = {s: ctx.ac.tcp(s) for s in skills.SIDES}
+        drop = targets["left"].translation()[2] - pick.translation()[2] + VASE_TABLE_MARGIN
+        threshold = RECOVERY_TOUCH_N
+    else:
+        # The unsupported neck grasp can only use a vertical set-down within the seat capture envelope.
+        xy_error = np.linalg.norm(foot[:2] - [line["x"], line["nest_y"]])
+        if at_station:
+            yield from skills.withdraw_vase_brace(ctx)
+        if (not at_station or xy_error > VASE_RECOVERY_SEAT_XY
+                or not seat - VASE_TABLE_MARGIN <= foot[2] <= rim + skills.VASE_RIM_CLEARANCE + VASE_TABLE_MARGIN):
+            offset = max(0.0, tips + skills.OVER_CARTON - foot[2])
+            if offset:
+                up = mink.SE3.from_translation(np.array([0, 0, offset]))
+                yield from movel(ctx, {"left": up @ left}, vmax=VASE_RETURN_SPEED, flip_ok=False)
+            raise TaskAbort("unbraced VASE outside the vertical set-down envelope")
+        targets = {"left": left}
+        drop = foot[2] - (seat + skills.VASE_SEAT_CLEARANCE - skills.VASE_SEAT_TRAVEL)
+        threshold = skills.VASE_SEAT_TOUCH_N
+    yield from skills.touch_down(ctx, targets, v=RECOVERY_TABLE_SPEED, f_stop=threshold, max_drop=drop,
+                                load_sides=("left",))
+    if ctx.ac.env_force("left")[2] <= threshold:
+        raise TaskAbort("VASE recovery set-down did not register support")
+    ctx.ac.sync()
+    ctx.log("vase returned to table" if braced else "vase set down for seat inspection")
+    if not braced:
+        yield from skills.release_vase(ctx)
+
+
 def _recover(ctx, carton, error):
     interrupted = ctx.state
     ctx.state = ctx.step_name = "RECOVERY"
     ctx.log("recovery started", reason=str(error))
     ctx.ac.sync()
+    braced = ctx.brace_armed
     ctx.hold_armed = ctx.brace_armed = False
     yield from wait(ctx, IMPULSE_SETTLE_S)
     if ctx.held and _grasp_retained(ctx):
@@ -112,10 +188,9 @@ def _recover(ctx, carton, error):
                      and abs(predicted[1] - line["nest_y"]) < length / 2
                      and predicted[2] < line["z"] + height)
         on_table_side = predicted[0] > ctx.cfg["table"]["edge_x"]
-        supported_vase = (ctx.kind == "VASE" and 0.03 <= predicted[2] < RECOVERY_TABLE_LIMIT
-                          and predicted[0] - ctx.cfg["items"]["VASE"]["belly_r"] > ctx.cfg["table"]["edge_x"]
-                          and abs(predicted[1]) + ctx.cfg["items"]["VASE"]["belly_r"] < ctx.cfg["infeed"]["y_half"])
-        if ctx.kind == "PLATE" and ctx.plate_lift is not None and interrupted == "STEP2":
+        if ctx.kind == "VASE":
+            yield from _set_down_vase(ctx, braced, predicted)
+        elif ctx.plate_lift is not None and interrupted == "STEP2":
             if ctx.pkt.station.get("carton_advancing"):
                 yield from skills.wait_status(ctx, "carton_at_station")
             y_box = line["nest_y"] if ctx.pkt.station["carton_at_station"] else line["pre_y"]
@@ -135,13 +210,8 @@ def _recover(ctx, carton, error):
             away = mink.SE3.from_translation(np.array([-PLATE_RELEASE_RETREAT, 0, 0]))
             yield from movel(ctx, {s: away @ ctx.ac.tcp(s) for s in skills.SIDES}, vmax=PLATE_RETURN_SPEED, flip_ok=False)
             ctx.log("plate returned to table", carton_at_station=ctx.pkt.station["carton_at_station"])
-        elif supported_vase:
-            ctx.ac.payload["left"] = -float(ctx.ac.env_force_raw("left")[2])
-            targets = {side: ctx.ac.tcp(side) for side in skills.SIDES}
-            yield from skills.touch_down(ctx, targets, v=RECOVERY_TABLE_SPEED, f_stop=RECOVERY_TOUCH_N,
-                                         max_drop=predicted[2])
         elif not near_seat and not (on_table_side and predicted[2] < 0.03):
-            if ctx.kind == "VASE" or interrupted == "STEP3":
+            if interrupted == "STEP3":
                 ctx.hold_armed = True
                 ctx.log("grasp retained after settling", resume="STEP3")
                 return "STEP3"
@@ -150,7 +220,7 @@ def _recover(ctx, carton, error):
         ctx.ac.grip_open(side)
         ctx.ac.payload[side] = 0.0
     ctx.held.clear()
-    ctx.plate_lift = None
+    ctx.plate_lift = ctx.vase_pick = None
     yield from skills.home(ctx)
     ctx.est.resync()
     zone, upright = yield from _inspect(ctx, carton, "recovery inspection")
@@ -235,11 +305,12 @@ def _pack(ctx, recovery):
                     yield from skills.hang_plate(ctx)
                 else:
                     yield from skills.grasp_vase(ctx)
+                if attempt:
+                    ctx.log("product regrasped", attempt=attempt)
             ctx.state = "STEP3"
             if ctx.kind == "PLATE":
                 yield from skills.insert_plate(ctx)
             else:
-                yield from skills.request(ctx, carton_advance="go")
                 yield from skills.insert_vase(ctx)
             if attempt or ctx.verify_seat:
                 yield from skills.home(ctx)

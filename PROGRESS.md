@@ -899,3 +899,11 @@ Step 3 落箱成功 11/20 (55%)，Step 4 pad 11/20(均随 Step 3)，20/20 流程
 - 无故障原十种子 10/10，最终单测 20 passed。见 `out/v1/baseline_protective_faultfree.log` 与 `out/v1/pytest_protective_final_code.log`。
 - PLATE 1 定时前臂碰撞实测约 47.5 N，134.002 s 触发于悬挂阶段。纸箱已进站，复位后先退箱，再将盘放回桌面。148.10 s 退箱到位，180.84 s 视觉确认桌面姿态，192.66 s 重新夹持，203.86 s 重新悬挂，235.24 s 入箱复核通过，353.642 s 封箱到出口。整链峰值 3.96 g。批测的 PLATE 样本均未进入回桌重抓分支，该分支在定时工况单独验证。见 `out/v1/plate_return_before_setdown.log`。
 - 同一工况以 2 ms 物理步重放。从碰撞到重新入箱复核，机械臂与箱体、撑盖机构、侧导板、压盖导轨、封箱机的接触为零，整链评分再次通过。见 `out/v1/plate_regrasp_contact_check.log`。
+
+## 2026-12-01 · VASE 保护停机回撤与盲测采集冻结
+
+- VASE 持物期复位后退出原插入动作。侧抵阶段监测腕力和双臂相对 TCP 误差，基于移动参考计算误差。侧抵仍在用时先沿世界 z 轴抬过大盖，再按抓取时建立的双臂相对姿态水平回桌，左腕确认落台后放手。撤侧抵后仅在安装位的几何包络内垂直轻放，使用常规入箱的窄开口退爪和 RGB-D 复核。包络外先垂直回撤再中止。重抓共用两次上限。B 箱在进站中或已到站时按 PLC 同步 keepout，只有等待于预工位时发进站请求。
+- VASE 2 默认 F1/F2 在 49.942 s 由右臂承受 69.88 N 碰撞，50.362 s 复位，68.822 s 落台，91.542 s 完成重新抓取，230.102 s 封箱出站。峰值 3.20 g，复位与物理重抓各一次。独立定时工况在 61.002 s 施加 45 N，命中撤侧抵后下插阶段。70.602 s 垂直落放，随后视觉复核并直接进入 Step 4，185.982 s 出站，峰值 4.89 g。见 `out/v1/vase_recovery_verified/` 和 `out/v1/vase_unbraced_release_check.log`。
+- 原十个无故障开发种子通过 Step 1–6 安全门，峰值 2.17–5.00 g，大盖 9.223–12.212°，接缝全部就位，无臂与线体工装接触。全功能 F1/F2 开发集 seed 0–9 通过 9/10，保护停机复位 10 次、物理重抓 6 次、视觉等待及恢复各 4 次。VASE 7 反复失去侧抵，在两次重抓后中止，峰值 2.05 g。提高搬运侧抵参考的诊断候选使保护停机落在撤侧抵阶段，随后入箱姿态复核失败。保留通过无故障开发集的 0.8 N 搬运参考。见 `out/v1/baseline_vase_recovery_dev10.log`、`out/v1/stage2_recovery_dev10/summary.json`、`out/v1/vase_carry_preload_dev_7.log`。
+- VASE 4 在 `76e8cd3` 连续回放重现 166.134 s、4.443 g 的峰值，主要经大盖与缓冲垫传入。相同新版环境中 native 快照重放为 3.314 g，替换旧版盖板状态后为 3.541 g，再同时替换旧箱体位姿后为 2.712 g。替换内装状态的组合出现交接超时。快照对照表明交接对初态及重放敏感，尚无法单独归因于撑盖机构，保持 Step 6 控制参数。当前开发配置连续链为 3.793 g。见 `out/v1/vase4_handoff_initial_state.log`、`out/v1/vase4_handoff_continuous_control.log`。
+- 冻结采集字段为 `held`、`force_t`、`item_force_N`、`item_intact`、`F_crack`、`g_crack`、`force_window_s`。每个控制周期保存其中最高的 10 ms 平滑接触力，取值口径与评分一致。估计误差遮罩剔除持物阶段。VASE 2 抽查 11,505 个载荷样本，峰值为 18.865 N，门限为 41.256 N，持物样本无定位误差值。F2 持续黑屏样本于 22.082 s 受控中止，HUD 视频和关键帧已落盘。批测为每个种子保留原始 NPZ、事件、曲线和关键帧。Ruff 通过，pytest 为 21 passed，新增的测试覆盖右臂停机触发及先抬升再回桌的顺序。见 `out/v1/pytest_vase_recovery_final.log`、`out/v1/f2_hud_schema_dev/`。

@@ -73,6 +73,7 @@ def save_snapshot(name, world, ctx):
     snap = dict(world=world.get_state(), q_cmd=copy.deepcopy(ctx.ac.q_cmd), grip_cmd=dict(ctx.ac.grip_cmd),
                 grip_force=dict(ctx.ac.grip_force), station=dict(ctx.ac.station), payload=dict(ctx.ac.payload),
                 held=copy.deepcopy(ctx.held), hold_armed=ctx.hold_armed,
+                brace_armed=ctx.brace_armed, vase_pick=ctx.vase_pick,
                 est={k: copy.deepcopy(v) for k, v in vars(est).items() if k not in ("cam", "bg", "cfg")} if est else None)
     os.makedirs(OUT, exist_ok=True)
     with open(f"{OUT}/snap_{name}.pkl", "wb") as f:
@@ -89,6 +90,7 @@ def load_snapshot(name, world, ctx):
     ctx.ac.grip_cmd, ctx.ac.grip_force = snap["grip_cmd"], snap["grip_force"]
     ctx.ac.station, ctx.ac.payload = snap["station"], snap["payload"]
     ctx.held, ctx.hold_armed = snap["held"], snap["hold_armed"]
+    ctx.brace_armed, ctx.vase_pick = snap.get("brace_armed", False), snap.get("vase_pick")
     if snap["est"]:
         vars(ctx.est).update(snap["est"])
     print(f"snapshot loaded: {name} (t={world.data.time:.1f} s)", flush=True)
