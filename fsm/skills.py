@@ -842,6 +842,7 @@ RAIL_LIFT_SPEED = 0.15
 RAIL_TCP_TOL = 0.002
 RAIL_FOLLOW_TIMEOUT = 7.0
 RAIL_PRESS_N = 12.0
+RAIL_CLEAR_SPEED = 0.25
 
 
 def step6_press_follow(ctx, carton):
@@ -881,6 +882,9 @@ def step6_press_follow(ctx, carton):
     t0 = ctx.t
     lifted = {sd: None for sd in sides}
     lift_height = {"left": PLATE_FRONT_RAIL_LIFT if carton == "A" else RAIL_LIFT, "right": RAIL_LIFT}
+    first_released = None
+    safe = {"left": pose([0.05, 0.30, 0.40], DOWN, X),
+            "right": pose([0.05, -0.30, 0.40], DOWN, X)}
     while any(lifted[sd] is None or ctx.t - lifted[sd][1] < lift_height[sd] / RAIL_LIFT_SPEED for sd in sides):
         elapsed = ctx.t - t0
         if elapsed > RAIL_FOLLOW_TIMEOUT and any(lifted[sd] is None for sd in sides):
@@ -897,20 +901,26 @@ def step6_press_follow(ctx, carton):
                 if tcp_y >= handoff_y[sd] - RAIL_TCP_TOL or ctx.pkt.station["front_under_rails"]:
                     ctx.ac.sync(sd)
                     lifted[sd] = (ctx.ac.tcp(sd).translation().copy(), ctx.t)
+                    if first_released is None:
+                        first_released = sd
                     ctx.log(f"{sd} seam released", tcp_y=round(tcp_y, 3), follow_y=round(y, 3))
                 else:
                     targets[sd] = pressing(sd, y, RAIL_PRESS_N)
             if lifted[sd] is not None:
                 p0, t_lift = lifted[sd]
-                lift = min(lift_height[sd], (ctx.t - t_lift) * RAIL_LIFT_SPEED)
-                targets[sd] = mink.SE3.from_rotation_and_translation(start[sd].rotation(), p0 + [0, 0, lift])
+                lift_time = lift_height[sd] / RAIL_LIFT_SPEED
+                p = p0 + [0, 0, min(lift_height[sd], (ctx.t - t_lift) * RAIL_LIFT_SPEED)]
+                if sd == first_released and ctx.t - t_lift > lift_time:
+                    # Continue out of the second wrist's approach corridor once above the rail.
+                    delta = safe[sd].translation() - p
+                    progress = minjerk((ctx.t - t_lift - lift_time) * RAIL_CLEAR_SPEED / np.linalg.norm(delta))
+                    p += progress * delta
+                targets[sd] = mink.SE3.from_rotation_and_translation(start[sd].rotation(), p)
         ctx.ac.set_carton(carton, "majors_folded", y=y)
         ctx.ac.track(targets)
         yield
     ctx.ac.sync(*sides)
     ctx.ac.set_carton(None)
-    safe = {"left": pose([0.05, 0.30, 0.40], DOWN, X),
-            "right": pose([0.05, -0.30, 0.40], DOWN, X)}
     yield from movel(ctx, safe, T=2.0, flip_ok=False)
     yield from home(ctx)
     yield from wait_status(ctx, "front_under_rails", timeout=RAIL_FOLLOW_TIMEOUT)
