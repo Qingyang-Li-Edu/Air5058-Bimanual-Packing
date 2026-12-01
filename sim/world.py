@@ -11,15 +11,16 @@ from dataclasses import dataclass
 import mujoco
 import numpy as np
 
-from sim.scene_builder import HOME_Q, build, carton_dims, load_cfg, product_rest_z
+from sim.scene_builder import HOME_Q, build, carton_dims, holder_positions, load_cfg, product_rest_z
 from sim.uncertainty import FaultModel, apply_fault_image, sample_episode
 
 ARM_J = ["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint", "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"]
 SIDES = ("left", "right")
 BELT_K = 10.0            # N s/m per contact: viscous regularisation of the belt's Coulomb traction
-HOLDER_K, HOLDER_D = 2.0, 0.05      # vacuum-cup flap holder (N m/rad, N m s/rad)
 TAPE_K, TAPE_D = 5.0, 0.1           # taped flaps
 CREASE_EPS = 0.05                    # rad/s, smoothing of the crease friction sign
+HOLDER_SERVO_K, HOLDER_SERVO_D = 2000.0, 8.0
+HOLDER_TRAVEL_K, HOLDER_TRAVEL_D = 500.0, 12.0
 
 
 @dataclass
@@ -31,6 +32,7 @@ class SensorPacket:
     ft: dict                # side -> (6,) wrist F/T [Fx Fy Fz Tx Ty Tz] in the sensor frame (tool weight included)
     overhead: object = None   # RGB frame, only when a new frame arrives (camera rate) and is not dropped
     station: dict = None      # PLC status bits the cell reports: infeed stopped, carton at station, sealed ...
+    depth: object = None      # overhead range image, enabled only for inspection
 
 
 class World:
@@ -75,6 +77,14 @@ class World:
         self.active = None              # carton on the line
         self.carton_state = None        # None | feeding | pre | advancing | station
         self.holders = False
+        self.holder_release_t = None
+        self.holder_nominal = holder_positions(cfg, "B", 0)
+        self.holder_mass = m.body_subtreemass[m.body("holder_carriage").id]
+        self.holder_carriage = m.joint("holder_travel").qposadr[0]
+        self.holder_carriage_dof = m.joint("holder_travel").dofadr[0]
+        self.holder_servos = {name: (m.joint(name).qposadr[0], m.joint(name).dofadr[0])
+                              for name in ("holder_lower", *self.holder_nominal, "holder_minor-1_side",
+                                           "holder_minor1_side")}
         self.gate_up = True
         self.taped = False
         self.sealer_done = False
@@ -109,6 +119,7 @@ class World:
         f1 = self.faults.f1_wrench()
         if f1 is not None:               # F1: the operator's hand/crate on the forearm link
             d.xfrc_applied[self.forearm_bid[self.faults.f1_side], :3] = f1
+        self._move_holders()
         self._crease_torques()
         self._belt_traction()
         mujoco.mj_step(m, d)
@@ -117,21 +128,61 @@ class World:
     def _crease_torques(self):
         """Crease memory of the board: a flap is pulled toward its rest angle (90 deg: coplanar with its wall) with
         crease friction. Folding a flap below yield_deg yields the crease and its rest angle drops for good to the
-        flap's rest_after (25-35 deg majors, 15-20 deg minors), so a folded flap springs back part way. Holders hold
-        the flaps of the carton on the line open; taping holds the majors shut."""
+        flap's rest_after (25-35 deg majors, 15-20 deg minors), so a folded flap springs back part way."""
         d, cr = self.data, self.cfg["cartons"]["crease"]
-        hold = {True: np.radians(self.cfg["cartons"]["holder_deg"]), False: np.radians(self.cfg["cartons"]["minor_holder_deg"])}
         for f in self.flaps.values():
             th, om = d.qpos[f["qadr"]], d.qvel[f["dof"]]
             if th < np.radians(cr["yield_deg"]) and f["rest"] > f["rest_after"]:
                 f["rest"] = f["rest_after"]
             if f["major"] and f["carton"] == self.active and self.taped:
                 tau = -TAPE_K * th - TAPE_D * om
-            elif f["carton"] == self.active and self.holders:
-                tau = -HOLDER_K * (th - hold[f["major"]]) - HOLDER_D * om
             else:
                 tau = -cr["k"] * (th - f["rest"]) - cr["friction"] * np.tanh(om / CREASE_EPS)
             d.qfrc_applied[f["dof"]] += tau
+
+    def _move_holders(self):
+        d, line = self.data, self.cfg["line"]
+        fraction = 0.0
+        if self.holder_release_t is not None:
+            fraction = min((d.time - self.holder_release_t) / line["holders"]["retract_s"], 1.0)
+        elif self.active is None:
+            fraction = 1.0
+        for name, target in self._holder_targets(self.active or "B", fraction).items():
+            qadr, dof = self.holder_servos[name]
+            d.qfrc_applied[dof] = HOLDER_SERVO_K * (target - d.qpos[qadr]) - HOLDER_SERVO_D * d.qvel[dof]
+            if name == "holder_lower":
+                d.qfrc_applied[dof] -= self.holder_mass * self.model.opt.gravity[2]
+        target, speed = line["feed_y"], 0.0
+        if self.holder_release_t is not None:
+            target = line["nest_y"]
+        elif self.active:
+            # The line-axis servo follows the carton encoder while the four stops are engaged.
+            target = d.body(f"carton{self.active}").xpos[1]
+            slide = self._carton_free(self.active).dofadr[0] + 1
+            speed = d.qvel[slide]
+        d.qfrc_applied[self.holder_carriage_dof] = (
+            HOLDER_TRAVEL_K * (target - d.qpos[self.holder_carriage])
+            + HOLDER_TRAVEL_D * (speed - d.qvel[self.holder_carriage_dof]))
+
+    def _holder_targets(self, carton, fraction):
+        positions = holder_positions(self.cfg, carton, 0, fraction)
+        targets = {"holder_lower": positions["holder_minor1"][2] - self.holder_nominal["holder_minor1"][2]}
+        for name, pos in positions.items():
+            side = -1 if name.endswith("-1") else 1
+            axis = 0 if "major" in name else 1
+            targets[name] = side * (pos[axis] - self.holder_nominal[name][axis])
+            if axis == 1:
+                targets[f"{name}_side"] = pos[0] - self.holder_nominal[name][0]
+        return targets
+
+    def _holders_clear(self):
+        if self.holder_release_t is None:
+            return False
+        h = self.cfg["line"]["holders"]
+        if self.data.time < self.holder_release_t + h["retract_s"]:
+            return False
+        return all(abs(self.data.qpos[self.holder_servos[name][0]] - target) < h["clear_tol"]
+                   for name, target in self._holder_targets(self.active, 1.0).items())
 
     def _belt_velocity(self, name):
         if not self.belts[name]:
@@ -217,7 +268,8 @@ class World:
         d.qvel[j.dofadr[0]:j.dofadr[0] + 6] = 0
         for f in self.flaps.values():
             if f["carton"] == c:
-                d.qpos[f["qadr"]] = f["rest"]
+                key = "holder_deg" if f["major"] else "minor_holder_deg"
+                d.qpos[f["qadr"]] = np.radians(self.cfg["cartons"][key])
                 d.qvel[f["dof"]] = 0
         mujoco.mj_forward(self.model, d)
 
@@ -227,7 +279,7 @@ class World:
         G, dim = L["guide"], carton_dims(self.cfg, c)
         for sx in (-1, 1):
             b = self.model.body(f"guide{sx}").mocapid[0]
-            d.mocap_pos[b, 0] = L["x"] + sx * (dim["ix"] / 2 + dim["t"] + G["gap"] + G["t"] / 2)
+            d.mocap_pos[b, 0] = L["x"] + sx * (dim["ix"] / 2 + dim["t"] + G["lateral_gap"] + G["t"] / 2)
         for nm, y in (("gate", L["nest_y"]), ("pre_gate", L["pre_y"])):
             b = self.model.body(nm).mocapid[0]
             d.mocap_pos[b, 1] = y + dim["iy"] / 2 + dim["t"] + G["gap"] + G["t"] / 2
@@ -250,6 +302,11 @@ class World:
                 raise ValueError("a carton is already on the line")
             self.active = value
             self._set_station_geometry(value)
+            d.qpos[self.holder_carriage] = L["feed_y"]
+            d.qvel[self.holder_carriage_dof] = 0
+            for name, target in self._holder_targets(value, 0.0).items():
+                qadr, dof = self.holder_servos[name]
+                d.qpos[qadr], d.qvel[dof] = target, 0
             self._place_carton(value, L["x"], L["feed_y"])
             self.belts["feed"] = True
             self.holders = True
@@ -262,11 +319,14 @@ class World:
             self.carton_state = "advancing"
         elif key == "holders" and value == "retracted":
             self.holders = False
+            self.holder_release_t = d.time
         elif key == "gate" and value == "down":
             self._lower("gate")
             self.gate_up = False
         elif key == "nest_roller":
             self.belts["nest"] = value == "on"
+        elif key == "inspect":
+            pass  # request range images from the overhead camera
         else:
             raise ValueError(f"unknown station request {key}={value}")
         self.station[key] = value
@@ -311,7 +371,8 @@ class World:
                     carton_at_exit=front is not None and front >= line["exit_y"],
                     infeed_stopped=not self.belts["infeed"], carton=self.active,
                     carton_at_prestation=self.carton_state == "pre", carton_at_station=self.carton_state == "station",
-                    holders=self.holders, gate_up=self.gate_up, sealed=self.taped)
+                    holders=self.holders, holders_clear=self._holders_clear(),
+                    gate_up=self.gate_up, sealed=self.taped)
 
     # ------------------------------------------------------------------ faults
     def pad_forces(self):
@@ -385,6 +446,12 @@ class World:
                 self.renderer.update_scene(d, camera="overhead")
                 img = self.renderer.render().copy()
                 pkt.overhead = apply_fault_image(img, *fault) if fault else img
+                if self.station.get("inspect") and fault is None:
+                    self.renderer.enable_depth_rendering()
+                    try:
+                        pkt.depth = self.renderer.render().copy()
+                    finally:
+                        self.renderer.disable_depth_rendering()
         return pkt
 
     def commissioning_frame(self):
@@ -401,7 +468,7 @@ class World:
         return img
 
     # ---- checkpointing (development scripts): MuJoCo state plus the environment's own state ----
-    _PY_STATE = ("belts", "active", "carton_state", "holders", "gate_up", "taped", "sealer_done", "station", "flaps",
+    _PY_STATE = ("belts", "active", "carton_state", "holders", "holder_release_t", "gate_up", "taped", "sealer_done", "station", "flaps",
                  "faults", "item_force", "item_force_peak", "item_force_peak_t", "_fwin", "_next_cam", "_tick_force")
 
     def get_state(self):

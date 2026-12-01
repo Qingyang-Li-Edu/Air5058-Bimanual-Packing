@@ -66,15 +66,17 @@ line:                     # carton line along +y (one way)
   rail_handoff_depth: 0.05 # carton leading edge travels this far under the horizontal rail
   sealer_y: 0.65          # far enough that the left wrist, folding the +y minor, does not reach the gantry beam
   exit_y: 0.85
-  guide: {height: 0.045, gap: 0.006, t: 0.012}
+  guide: {height: 0.045, gap: 0.006, lateral_gap: 0.0015, t: 0.012}
+  holders: {radius: 0.003, reach: 0.90, guide_half_length: 0.065, retract: 0.04,
+            minor_half_length: 0.018, minor_side_travel: 0.15, lower: 0.205, retract_s: 0.60, clear_tol: 0.004}
   tray_x: [0.25, 0.34]    # catch tray between the line and the bench edge
 
 cartons:                  # RSC (FEFCO 0201): majors on the +-x walls (seam along the flow), minors on the +-y ends
   board: 0.004
   mu: 0.45                # corrugated board, inside and outside
-  A: {inner: [0.15, 0.30, 0.175], item: PLATE, parked: [0.42, -0.75]}
-  B: {inner: [0.16, 0.22, 0.175], item: VASE, parked: [0.42, -1.07]}
-  holder_deg: 150         # the erector's flap holders (vacuum cups on the majors, ploughs on the minors) keep the flaps
+  A: {inner: [0.15, 0.30, 0.175], item: PLATE, parked: [0.49, -0.75]}
+  B: {inner: [0.16, 0.22, 0.175], item: VASE, parked: [0.49, -1.07]}
+  holder_deg: 150         # the erector presents the flaps open to the line-mounted holders
   minor_holder_deg: 140   # open outward at these angles from the erector to the station, so the tools can enter the carton
   crease:                 # environment-side semi-plastic crease model (sim/world.py)
     k: 0.15               # N m / rad

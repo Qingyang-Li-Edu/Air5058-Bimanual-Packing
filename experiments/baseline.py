@@ -52,7 +52,7 @@ class ForceTrace:
             names = (self.geom_names[a], self.geom_names[b])
             item_contact = (a in w.item_gids and b not in w.pad_side
                             or b in w.item_gids and a not in w.pad_side)
-            fixture = next((name for name in names if name.startswith(("rail", "sealer", "line_end"))), None)
+            fixture = next((name for name in names if name.startswith(("rail", "sealer", "line_end", "holder_"))), None)
             if fixture and any(name.startswith(("left/", "right/")) for name in names) and contact.efc_address >= 0:
                 self.rail_contacts.setdefault(" ~ ".join(names), float(w.data.time))
             if item_contact or (self.trace and fixture):

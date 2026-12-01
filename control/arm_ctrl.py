@@ -35,7 +35,7 @@ class ArmCtrl:
         self.model = build(self.cfg, robot_only=True).compile()
         self._keepout0 = {g: self.model.geom_pos[g].copy() for g in range(self.model.ngeom)
                           if self.model.geom(g).name.startswith("keepout")}
-        self.ik = DualArmIK(self.model, dt=dt, collisions=collisions)
+        self.ik = DualArmIK(self.model, dt=dt, collisions=collisions, station_cfg=self.cfg)
         self.qadr = self.ik.qadr
         self.q_full = np.zeros(self.model.nq)
         self.q_cmd = {s: np.array(HOME_Q) for s in SIDES}
@@ -72,7 +72,7 @@ class ArmCtrl:
         dy = 0.0 if y is None else y - self.cfg["line"]["nest_y"]
         for g, p in self._keepout0.items():
             self.model.geom_pos[g] = p + [0.0, dy, 0.0]
-        self.ik.set_carton(name, state, gripper_inside=state == "majors_folded")      # only the folding sweep touches flaps
+        self.ik.set_carton(name, state, gripper_inside=state == "majors_folded", y=y)
 
     # ---- forces ----
     def ft_world(self, side):

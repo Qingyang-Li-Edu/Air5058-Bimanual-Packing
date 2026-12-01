@@ -5,6 +5,8 @@ from sim.scene_builder import load_cfg
 HAND_X = 0.18          # hands this far forward of the robots can already be seen at the belt edge of the image
 HAND_Y = 0.20           # a hand lower than HAND_Z and closer than this to the belt centre line hides / mimics the product
 HAND_Z = 0.40
+CAM_TIMEOUT = 1.0
+PAUSE_LIMIT = 20.0
 
 
 class Ctx:
@@ -22,7 +24,10 @@ class Ctx:
         self.last_img = None
         self.paused = None
         self.hold_armed = False         # the product is expected to be clamped (drop / slip monitor armed)
+        self.brace_armed = False
         self.kind = None                # product kind decided by the estimator's vote
+        self.vision_timeout = None      # development skills do not gate on fresh frames
+        self.admittance = True
         self.held = {}                  # side -> pose of the held object in that gripper's TCP frame
         self.hook = None                # development hook: called with a label at selected moments (never feeds the controller)
 
@@ -44,6 +49,24 @@ class Ctx:
     def log(self, msg, **kw):
         self.events.append((self.t, msg, kw))
         print(f"[{self.t:6.2f}] {self.step_name}: {msg} {kw if kw else ''}")
+
+    def wait_sensor(self, ready, phase):
+        """Only gate motions that consume a new visual measurement; tracking keeps its last command."""
+        if self.vision_timeout is None:
+            return
+        start = self.t
+        previous = self.state
+        while not ready():
+            if self.t - start >= self.vision_timeout:
+                from control.motion import MotionFailed
+                raise MotionFailed(f"PAUSE_LIMIT: {phase} exceeded {self.vision_timeout:.0f} s")
+            if self.t - start >= CAM_TIMEOUT and self.state != "WAIT_SENSOR":
+                self.state = "WAIT_SENSOR"
+                self.log("WAIT_SENSOR", phase=phase)
+            yield
+        if self.state == "WAIT_SENSOR":
+            self.state = previous
+            self.log("sensor ready", phase=phase)
 
 
 def drive(world, ctx, gen, n=10, max_ticks=100000, on_tick=None, monitor=None):

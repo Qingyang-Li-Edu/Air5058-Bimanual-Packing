@@ -73,6 +73,7 @@ class ProductEstimator:
         self.votes = deque(maxlen=K_VOTE)
         self.history = deque(maxlen=2 * K_VOTE)
         self.kind = None                    # vote result: "PLATE" | "VASE" | None (not decided / contradictory)
+        self.kind_locked = False
         self.stats = dict(frames=0, no_blob=0, gated=0, accepted=0, damaged=0, regained=0)
 
     # ------------------------------------------------------------------ geometry
@@ -172,6 +173,53 @@ class ProductEstimator:
         self._rejected.clear()
         self._prev_mask = None
 
+    def start_classification(self):
+        self.resync()
+        self.votes.clear()
+        self.history.clear()
+        self.kind = None
+        self.kind_locked = False
+
+    def lock_kind(self):
+        if self.kind is None:
+            raise ValueError("cannot lock an undecided product kind")
+        self.kind_locked = True
+        return self.kind
+
+    def inspect(self, img, depth, carton):
+        """Locate ceramic by colour and back-project its visible surface from overhead range."""
+        r, g, b = img.astype(np.int16).transpose(2, 0, 1)
+        if self.kind == "PLATE":
+            mask = (np.minimum(np.minimum(r, g), b) > 168) & (abs(r - b) < 18) & (abs(r - g) < 16)
+        else:
+            mask = (g - r > 20) & (b - r > 12) & (g >= b)
+        v, u = np.where(mask)
+        z_cam = depth[v, u]
+        xy = (np.column_stack((u, v)) - self.cam.K[:2, 2]) * z_cam[:, None] / self.cam.K[[0, 1], [0, 1]]
+        xyz = self.cam.t_wc + np.column_stack((xy[:, 0], -xy[:, 1], -z_cam))
+        line = self.cfg["line"]
+        edge = self.cfg["table"]["edge_x"]
+        ix, iy, height = self.cfg["cartons"][carton]["inner"]
+        x, y, z = xyz.T
+        inside = ((abs(x - line["x"]) < ix / 2) & (abs(y - line["nest_y"]) < iy / 2)
+                  & (z > line["z"] + 0.02) & (z < line["z"] + height))
+        tray = (x > line["tray_x"][0]) & (x < edge) & (abs(y) < 0.23) & (z < -0.035)
+        bench = (x >= edge - 0.055) & (x < self.cfg["infeed"]["x"][1]) & (abs(y) < 0.17) & (z > 0.005)
+        for label, region in (("table", bench), ("carton", inside), ("tray", tray)):
+            if np.count_nonzero(region) < 35:
+                continue
+            pts = xyz[region]
+            z90 = np.percentile(pts[:, 2], 90)
+            if label == "table":
+                upright = z90 > 0.12 if self.kind == "VASE" else z90 < 0.035
+            elif self.kind == "VASE":
+                upright = z90 > line["z"] + self.cfg["items"]["VASE"]["height"]
+            else:
+                span = np.ptp(pts, axis=0)
+                upright = span[0] < 0.034 and span[1] > 0.12 and z90 > line["z"] + 0.12
+            return label, bool(upright)
+        return "missing", False
+
     def update(self, pkt):
         """Call every control tick with the SensorPacket; processes the overhead image when a new one arrived.
         While `frozen` (hands over the belt hide and mimic the product) images are ignored and the state is only
@@ -192,9 +240,12 @@ class ProductEstimator:
             self.stats["no_blob"] += 1
             return
         guess, z = m
-        self.votes.append(guess)
-        self.history.append(guess)
-        self._decide_kind()
+        if not self.kind_locked:
+            self.votes.append(guess)
+            self.history.append(guess)
+            self._decide_kind()
+        elif self.robust and guess != self.kind:
+            return
         has_yaw = not np.isnan(z[2])
         if not self.robust:                              # raw measurement is the estimate
             self.x[:3] = z if has_yaw else np.array([z[0], z[1], self.x[2]])
@@ -237,6 +288,9 @@ class ProductEstimator:
     def _decide_kind(self):
         """Majority of the last K single-frame decisions; None if no kind has a strict majority of the last 2K frames
         (contradictory evidence, the FSM then stops instead of choosing a carton)."""
+        if not self.robust and self.votes:
+            self.kind = self.votes[-1]
+            return
         if len(self.votes) < K_VOTE:
             self.kind = None
             return

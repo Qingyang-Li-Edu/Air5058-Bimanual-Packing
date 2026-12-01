@@ -1,7 +1,7 @@
 """The ONLY module that reads object ground truth (scoring and error curves). Controller code never imports it.
 
 Success (PLAN_v1.md section 7) = correct_carton AND bottom_cushion_in AND item_seated AND item_intact AND
-top_cushion_in AND sealed.
+top_cushion_in AND sealed AND carton_at_exit.
 """
 import numpy as np
 
@@ -49,7 +49,8 @@ def score(world):
     """Full-task outcome from ground truth. Returns (success, info)."""
     want = CARTON_FOR[world.kind]
     c = world.active
-    info = dict(kind=world.kind, carton=c, correct_carton=c == want)
+    info = dict(kind=world.kind, carton=c, correct_carton=c == want,
+                carton_at_exit=world.status()["carton_at_exit"])
     if c is None:
         return False, info
     bot = body_in_carton(world, f"cushion_bottom{c}", c)
@@ -64,5 +65,5 @@ def score(world):
         sealed=world.taped,
         carton_y=round(float(world.data.body(f"carton{c}").xpos[1]), 3))
     ok = all(info[k] for k in ("correct_carton", "bottom_cushion_in", "item_seated", "item_intact", "top_cushion_in",
-                               "sealed"))
+                               "sealed", "carton_at_exit"))
     return bool(ok), info

@@ -3,6 +3,8 @@ import mink
 import mujoco
 import numpy as np
 
+from sim.scene_builder import holder_positions, load_cfg
+
 ARM_JOINTS = ["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint",
               "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"]
 SIDES = ("left", "right")
@@ -55,8 +57,9 @@ def _gripper_table(model, n=12):
 
 
 class DualArmIK:
-    def __init__(self, model, dt=0.02, collisions=True):
+    def __init__(self, model, dt=0.02, collisions=True, station_cfg=None):
         self.model = model
+        self.station_cfg = station_cfg or load_cfg()
         self.dt = dt
         # sensible joint windows (a cell would configure these in the controller; avoids flipped postures)
         win = {"shoulder_pan_joint": (-3.0, 3.0), "shoulder_lift_joint": (-3.3, -0.1), "elbow_joint": (0.1, 3.1),
@@ -103,7 +106,7 @@ class DualArmIK:
             self._static_grip = [g for g in static if not model.geom(g).name.startswith(touch)]
             self.set_carton(None)
 
-    def set_carton(self, carton, state="open", gripper_inside=False):
+    def set_carton(self, carton, state="open", gripper_inside=False, y=None):
         """Collision limits: arm-arm, arm links vs the static cell, grippers vs the static cell except the surfaces
         they work on, and the keep-out volumes of carton `carton` ('A' | 'B' | None) standing at the packing station
         in `state` ('open' | 'flaps_standing' | 'majors_standing' | 'majors_folded'). The walls keep every arm geom out; the open flaps
@@ -111,6 +114,11 @@ class DualArmIK:
         if not self.collisions:
             return
         m = self.model
+        line = self.station_cfg["line"]
+        holder_y = (line["nest_y"] if y is None else y) if carton and state == "open" else line["nest_y"]
+        for name, pos in holder_positions(self.station_cfg, carton or "B", holder_y,
+                                          retracted=not carton or state != "open").items():
+            m.geom_pos[m.geom(name).id] = pos
         pairs = [(self._links["left"] + self._grip["left"], self._links["right"] + self._grip["right"])]
         for s in SIDES:
             pairs += [(self._links[s], self._static_links[s]), (self._grip[s], self._static_grip),

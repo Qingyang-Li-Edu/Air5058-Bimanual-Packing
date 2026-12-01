@@ -26,8 +26,8 @@ def make_all(out_dir, name="run", keyframes=None):
     d = np.load(f"{out_dir}/{name}.npz")
     ev = json.load(open(f"{out_dir}/{name}_events.json"))
     t, state, names = d["t"], d["state"], list(d["state_names"])
-    faults = [(f[0], f[1]) for f in ev["faults"] if f[1] in ("F1_grip_loss", "F2_blackout_start")]
-    recov = [e[0] for e in ev["events"] if "grip fault detected" in e[1]]
+    faults = [(f[0], f[1]) for f in ev["faults"] if f[1] in ("F1_collision", "F2_blackout_start")]
+    recov = [e[0] for e in ev["events"] if e[1] == "recovery started"]
 
     # ---- 3D end-effector trajectories ----
     fig = plt.figure(figsize=(8, 6.5))
@@ -85,3 +85,18 @@ def make_all(out_dir, name="run", keyframes=None):
             tiles.append(np.zeros_like(tiles[0]))
         grid = np.vstack([np.hstack(tiles[r * cols:(r + 1) * cols]) for r in range(rows)])
         cv2.imwrite(f"{out_dir}/fig_keyframes.png", cv2.cvtColor(grid, cv2.COLOR_RGB2BGR))
+
+
+def compare(summary, out_dir):
+    fig, ax = plt.subplots(figsize=(7, 4))
+    modes = list(summary)
+    rows = list(summary.values())
+    counts = [r["success"] for r in rows]
+    bars = ax.bar(modes, [100 * n / r["trials"] for n, r in zip(counts, rows)], color="#377c70")
+    ax.bar_label(bars, [f"{n}/{r['trials']}" for n, r in zip(counts, rows)], padding=3)
+    ax.set_ylim(0, 110)
+    ax.set_ylabel("Task success (%)")
+    ax.set_title("Paired trials under R1, R2, F1 and F2")
+    fig.tight_layout()
+    fig.savefig(f"{out_dir}/fig_ablation.png", dpi=160)
+    plt.close(fig)

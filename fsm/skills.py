@@ -117,7 +117,7 @@ def place_cushion(ctx, carton, role, y, z_bottom, press=0.0):
     yield from move_to(ctx, {side: over}, flip_ok=False)
     yield from movel(ctx, {side: T}, vmax=0.08, flip_ok=False)
     if press > 0:
-        adm = Admittance(D=1500.0, xmax=0.01)
+        adm = Admittance(D=1500.0, xmax=0.01, enabled=ctx.admittance)
         for _ in range(int(2.0 / ctx.dt)):
             x = adm.step(ctx.ac.env_force(side)[2], press, ctx.dt)
             ctx.ac.track({side: mink.SE3.from_rotation_and_translation(T.rotation(), p - [0, 0, x])})
@@ -205,6 +205,7 @@ def slide_to_edge(ctx, max_rounds=5):
     yaw_limit = np.radians(cfg["infeed"]["yaw_deg"] + SLIDE_YAW_MARGIN_DEG)
     for rnd in range(max_rounds + 1):
         yield from wait(ctx, 1.0)                           # vision is live again (hands are at home / away)
+        yield from ctx.wait_sensor(lambda: est.initialised and ctx.t - est.last_fix_t <= 0.5, "slide resurvey")
         x, y, yaw = est.pose
         e_over, _ = _slide_edge_error(cfg, x, yaw)
         ctx.log("slide round", n=rnd, x=round(float(x), 3), y=round(float(y), 3), yaw_deg=round(float(np.degrees(yaw)), 1), e_over=round(float(e_over), 3))
@@ -220,7 +221,8 @@ def slide_to_edge(ctx, max_rounds=5):
         yield from move_to(ctx, {s: pose([*pts[s], 0.10], DOWN, X) for s in SIDES}, T=3.0,
                            sequential_fallback=True)
         yield from movel(ctx, {s: pose([*pts[s], SLIDE_HOVER_Z], DOWN, X) for s in SIDES}, vmax=0.06)
-        adm = {s: Admittance(D=600.0, K=SLIDE_ADM_STIFFNESS, xmax=SLIDE_ADM_DEPTH, tau=0.03) for s in SIDES}
+        adm = {s: Admittance(D=600.0, K=SLIDE_ADM_STIFFNESS, xmax=SLIDE_ADM_DEPTH, tau=0.03,
+                             enabled=ctx.admittance) for s in SIDES}
         z, xy = {s: SLIDE_HOVER_Z for s in SIDES}, {s: pts[s].copy() for s in SIDES}
         state, lost, z_contact = "descend", {s: 0.0 for s in SIDES}, {}
         contact_time = None
@@ -454,7 +456,7 @@ def grasp_vase(ctx):
     yield from wait(ctx, 1.0)
     if not 0.6 * V < ctx.ac.gap("left") < 1.3 * V:
         raise GripLost(f"neck gripper gap {ctx.ac.gap('left') * 1e3:.1f} mm, expected about {V * 1e3:.0f} mm")
-    adm = Admittance(D=BRACE_D, xmax=0.03)
+    adm = Admittance(D=BRACE_D, xmax=0.03, enabled=ctx.admittance)
     base = ctx.ac.tcp("right")
     f = 0.0
     for _ in range(int(BRACE_T / ctx.dt)):
@@ -469,6 +471,7 @@ def grasp_vase(ctx):
     ctx.held = {"left": ctx.ac.tcp("left").inverse() @ mink.SE3.from_translation(np.array([vx, vy, 0.0])),
                 "rel_right": ctx.ac.tcp("left").inverse() @ ctx.ac.tcp("right")}
     ctx.hold_armed = True
+    ctx.brace_armed = True
     left0, lift, T = ctx.ac.tcp("left"), 0.10, 2.5
     n = int(T / ctx.dt)
     for k in range(1, n + 1):
@@ -478,6 +481,7 @@ def grasp_vase(ctx):
         x = adm.step(-ctx.ac.env_force("right")[1], BRACE_F, ctx.dt)
         ctx.ac.track({"left": up @ left0, "right": up @ base @ mink.SE3.from_translation(np.array([0, 0, x]))})
         yield
+    ctx.brace_armed = False
     yield from wait(ctx, 0.6)
     ctx.ac.payload["left"] = -float(ctx.ac.env_force_raw("left")[2])
     ctx.log("vase lifted", payload_N=round(ctx.ac.payload["left"], 1), brace_N=round(f, 1))
@@ -504,6 +508,7 @@ def insert_vase(ctx):
     ready = left_at(rim + 0.02)
     yield from movel(ctx, {"left": ready, "right": ready @ rel}, vmax=0.05, flip_ok=False)
     away = pose([L["x"], L["nest_y"] - 0.16, 0.20], Y, BRACE_CLOSE)
+    ctx.brace_armed = False
     yield from movel(ctx, {"right": away}, vmax=0.10, flip_ok=False)         # brace off, the neck hand carries alone
     yield from wait(ctx, 0.5)
     ctx.ac.payload["left"] = -float(ctx.ac.env_force_raw("left")[2])
@@ -586,7 +591,7 @@ def sweep(ctx, jobs, tilt, entry_tilts, T=6.0, a0=np.radians(90.0), a1=np.radian
     """Fold flaps with fingertips on their outer faces: jobs = {side: (Flap, along)}. Both hands share one time base;
     the normal offset of every fingertip is regulated by the admittance law to FLAP_F, so each hand follows its flap
     wherever the crease lets it lie."""
-    adm = {s: Admittance(D=1500.0, xmax=0.03, tau=0.05) for s in jobs}
+    adm = {s: Admittance(D=1500.0, xmax=0.03, tau=0.05, enabled=ctx.admittance) for s in jobs}
     retreat_limit = -0.010
     n = int(T / ctx.dt)
     contact = {s: False for s in jobs}
@@ -623,6 +628,7 @@ def fold_flaps(ctx, carton):
     for sd in SIDES:                                      # closed fingertips are the folding tool
         ctx.ac.grip_to(sd, 0.0, FORCE["CUSHION"])
     ctx.ac.station["holders"] = "retracted"
+    yield from wait_status(ctx, "holders_clear", timeout=2.0)
     far_left = fc["majors"]["assign"] == "LF"
     stages = [
         ("minors", {"left": (Flap(cfg, carton, "minor", +1), 0.0), "right": (Flap(cfg, carton, "minor", -1), 0.0)}),
@@ -658,6 +664,7 @@ def fold_flaps(ctx, carton):
             yield from wait(ctx, 1.5)
             if ctx.hook:
                 ctx.hook("minors released")
+    return seam_ok
 
 
 RAIL_LIFT = 0.12
@@ -679,8 +686,8 @@ def step6_press_follow(ctx, carton):
     start = {sd: ctx.ac.tcp(sd) for sd in sides}
     y_offset = {"left": quarter, "right": -quarter}
     handoff_y = line["rail_hand_y"]
-    force = {sd: Admittance(D=250.0, xmax=0.012) for sd in sides}
-    advance = Admittance(D=150.0, xmax=0.05)
+    force = {sd: Admittance(D=250.0, xmax=0.012, enabled=ctx.admittance) for sd in sides}
+    advance = Admittance(D=150.0, xmax=0.05, enabled=ctx.admittance)
     push_lead = 0.06 if carton == "A" else 0.12
 
     def pressing(sd, y, load):
@@ -705,7 +712,7 @@ def step6_press_follow(ctx, carton):
     lifted = {sd: None for sd in sides}
     while any(lifted[sd] is None or ctx.t - lifted[sd][1] < RAIL_LIFT / RAIL_LIFT_SPEED for sd in sides):
         elapsed = ctx.t - t0
-        if elapsed > RAIL_FOLLOW_TIMEOUT:
+        if elapsed > RAIL_FOLLOW_TIMEOUT and any(lifted[sd] is None for sd in sides):
             raise StationTimeout("press-follow did not reach the TCP handoff")
         active = tuple(sd for sd in sides if lifted[sd] is None)
         fy = sum(ctx.ac.env_force(sd)[1] for sd in active) / len(active) if active else 0.0

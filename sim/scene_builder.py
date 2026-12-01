@@ -19,6 +19,7 @@ GRIP_XML = os.path.join(ROOT, "assets", "robotiq_2f85", "2f85.xml")
 
 BOX = mujoco.mjtGeom.mjGEOM_BOX
 CYL = mujoco.mjtGeom.mjGEOM_CYLINDER
+CAPSULE = mujoco.mjtGeom.mjGEOM_CAPSULE
 ELL = mujoco.mjtGeom.mjGEOM_ELLIPSOID
 SPH = mujoco.mjtGeom.mjGEOM_SPHERE
 PLANE = mujoco.mjtGeom.mjGEOM_PLANE
@@ -235,6 +236,70 @@ def carton_dims(cfg, name):
                 closed_top=depth + 3 * t + 0.0005)       # top face of the closed majors (carton frame)
 
 
+def holder_positions(cfg, carton, y, retracted=0.0):
+    line = cfg["line"]
+    h, d = line["holders"], carton_dims(cfg, carton)
+    positions = {}
+    for major, key, axis in ((True, "holder_deg", 0), (False, "minor_holder_deg", 1)):
+        angle = np.radians(cfg["cartons"][key])
+        r = h["reach"] * d["fd"]
+        rim = line["z"] + d["ztop"] + (d["t"] + 0.0005 if major else 0)
+        # Position the inner surface of each round guide tangent to the open board.
+        outset = (d["ix"] if major else d["iy"]) / 2 + d["t"] - r * np.cos(angle)
+        outset -= h["radius"] * np.sin(angle)
+        z = rim + r * np.sin(angle) - h["radius"] * np.cos(angle)
+        for side in (-1, 1):
+            point = np.array([line["x"], y, z])
+            slide = min(2 * retracted, 1)
+            point[axis] += side * (outset + h["retract"] * slide)
+            if not major:
+                point[0] -= h["minor_side_travel"] * slide
+            point[2] -= h["lower"] * max(2 * retracted - 1, 0)
+            positions[f"holder_{'major' if major else 'minor'}{side}"] = point
+    return positions
+
+
+def _flap_holders(spec, cfg, robot_only):
+    line, h = cfg["line"], cfg["line"]["holders"]
+    wb = spec.worldbody
+    r = h["radius"]
+    positions = holder_positions(cfg, "B", line["feed_y"], retracted=not robot_only)
+    if not robot_only:
+        carriage = wb.add_body(name="holder_carriage")
+        carriage.add_joint(name="holder_travel", type=mujoco.mjtJoint.mjJNT_SLIDE, axis=[0, 1, 0],
+                           damping=0.02, armature=0.02)
+        carriage.add_joint(name="holder_lower", type=mujoco.mjtJoint.mjJNT_SLIDE, axis=[0, 0, 1],
+                           damping=0.1, armature=0.02)
+        carriage.add_geom(type=BOX, size=[0.06, 0.03, 0.003], pos=[line["x"], 0, line["z"] - 0.09],
+                          material="frame", mass=0.08, contype=0, conaffinity=0)
+    for name, pos in positions.items():
+        major = "major" in name
+        half_length = h["guide_half_length"] if major else h["minor_half_length"]
+        kwargs = dict(name=name, type=CAPSULE, size=[r, half_length, 0],
+                      quat=[0.70710678, -0.70710678, 0, 0] if major else [0.70710678, 0, 0.70710678, 0],
+                      material="steel", priority=2, condim=1, **HARD)
+        if robot_only:
+            wb.add_geom(pos=pos, **kwargs)
+        else:
+            side = -1 if name.endswith("-1") else 1
+            base = holder_positions(cfg, "B", 0)[name]
+            slide = carriage.add_body(name=name, pos=base)
+            axis = [side, 0, 0] if major else [0, side, 0]
+            slide.add_joint(name=name, type=mujoco.mjtJoint.mjJNT_SLIDE, axis=axis, damping=0.5, armature=0.002)
+            if not major:
+                slide.add_joint(name=f"{name}_side", type=mujoco.mjtJoint.mjJNT_SLIDE, axis=[1, 0, 0],
+                                damping=0.5, armature=0.002)
+            slide.add_geom(mass=0.015, **kwargs)
+    # End uprights anchored to the side of the line frame.
+    for side in (-1, 1):
+        x = line["x"] + side * ((line["belt_x"][1] - line["belt_x"][0]) / 2 + 0.020)
+        y = line["feed_y"] - h["guide_half_length"]
+        wb.add_geom(name=f"holder_post{side}", type=BOX, size=[0.005, 0.008, 0.072],
+                    pos=[x, y, line["z"] - 0.05], material="frame")
+        wb.add_geom(name=f"holder_base{side}", type=BOX, size=[0.014, 0.018, 0.006],
+                    pos=[x, y, line["z"] - 0.117], material="frame")
+
+
 def add_carton(spec, cfg, name, pos):
     """RSC (FEFCO 0201): majors hinged on the +-x walls, minors on the +-y ends. Flap joints carry no spring:
     the board's crease memory is the environment model in sim/world.py."""
@@ -304,7 +369,7 @@ def _static_cell(spec, cfg):
     wb.add_geom(name="catch_tray", type=BOX, size=[(tx1 - tx0) / 2, 0.45, 0.01], pos=[(tx0 + tx1) / 2, 0, L["z"] - 0.01],
                 material="steel", friction=[0.4, 0.005, 0.0001], **HARD)
     # erector output: the unused carton waits here (off the line) until it is requested
-    wb.add_geom(name="erector_deck", type=BOX, size=[0.13, 0.3, 0.01], pos=[0.42, -0.88, L["z"] - 0.01],
+    wb.add_geom(name="erector_deck", type=BOX, size=[0.13, 0.3, 0.01], pos=[0.45, -0.88, L["z"] - 0.01],
                 material="steel", friction=[0.4, 0.005, 0.0001], **HARD)
     # flap hold-down rails over the outbound rollers, with an inclined lead-in
     r0, r1 = L["rail_y"]
@@ -353,7 +418,7 @@ def _station(spec, cfg):
     ylen = (L["y"][1] - L["y"][0]) / 2
     for sx in (-1, 1):
         b = spec.worldbody.add_body(name=f"guide{sx}", mocap=True,
-                                    pos=[L["x"] + sx * (d["ix"] / 2 + d["t"] + G["gap"] + G["t"] / 2),
+                                    pos=[L["x"] + sx * (d["ix"] / 2 + d["t"] + G["lateral_gap"] + G["t"] / 2),
                                          (L["y"][0] + L["y"][1]) / 2, z])
         b.add_geom(name=f"guide{sx}_g", type=BOX, size=[G["t"] / 2, ylen, G["height"] / 2], material="steel",
                    friction=[0.3, 0.005, 0.0001], priority=1, **HARD)
@@ -433,6 +498,7 @@ def build(cfg=None, robot_only=False, product=None):
     wb.add_light(pos=[-1.0, 1.0, 2.0], dir=[0.5, -0.5, -1], diffuse=[0.25] * 3, specular=[0.0] * 3, castshadow=False)
 
     _static_cell(spec, cfg)
+    _flap_holders(spec, cfg, robot_only)
     A = cfg["arms"]
     for side, sy in (("left", 1), ("right", -1)):
         fr = wb.add_frame(pos=[A["base_x"], sy * A["base_y"], A["base_z"]], quat=[0, 0, 0, 1])
@@ -448,7 +514,7 @@ def build(cfg=None, robot_only=False, product=None):
         G, d = cfg["line"]["guide"], carton_dims(cfg, "B")
         for sx in (-1, 1):                 # side guides at their widest setting
             wb.add_geom(name=f"guide{sx}_g", type=BOX, size=[G["t"] / 2, 0.85, G["height"] / 2],
-                        pos=[cfg["line"]["x"] + sx * (d["ix"] / 2 + d["t"] + G["gap"] + G["t"] / 2), 0.05,
+                        pos=[cfg["line"]["x"] + sx * (d["ix"] / 2 + d["t"] + G["lateral_gap"] + G["t"] / 2), 0.05,
                              cfg["line"]["z"] + G["height"] / 2])
         return spec
 

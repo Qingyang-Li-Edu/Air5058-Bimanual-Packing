@@ -1,112 +1,124 @@
-"""Batch statistics for the pipeline (Steps 1-6; faults off unless --f2): python -m experiments.run_batch --n 20 [--start 0] [--workers 4]"""
+"""Seeded v1.0 trials and paired ablations."""
 import argparse
+import contextlib
+from concurrent.futures import ProcessPoolExecutor, as_completed
+import io
 import json
-import time
-from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
+from pathlib import Path
 
-import numpy as np
+from eval import ground_truth as gt
+from fsm.context import Ctx, drive
+from fsm.task_fsm import TaskAbort, run_task, supervision
+from perception.estimator import ProductEstimator
+from sim.world import World
 
 
-def run_one(seed, f1=False, f2=False, recovery=True, ablate="", f2_persistent=False, f2_strong=False):
-    import contextlib
-    import io
-
-    from eval import ground_truth as gt
-    from fsm.context import Ctx, drive
-    from fsm.pipeline import monitor as task_monitor
-    from fsm.pipeline import pick_and_pack
-    from perception.estimator import ItemEstimator
-    from sim.scene_builder import load_cfg
-    from sim.world import World
-    cfg = load_cfg()
-    if f2_strong:                     # harsher camera chain: ~50 % of frames bad, longer bursts
-        cfg["faults"] = dict(p_gb=0.35, p_bg=0.30)
-    w = World(cfg, seed=seed, f1=f1, f2=f2, render=True)
-    if ablate == "nofilter":          # ablation: raw per-frame measurements, no Kalman / gate / SKU vote
-        est = ItemEstimator(cfg, use_filter=False, use_gate=False, use_vote=False)
-    else:
-        est = ItemEstimator(cfg)
-    if ablate == "noadm":             # ablation: no force regulation (admittance offset forced to zero)
-        from fsm import skills
-        skills.FORCE_CONTROL = False
-    w.faults.persistent_bad = f2_persistent
-    ctx = Ctx(cfg, est=est)
-    last = {"img": None}
-    upd = ctx.update
-    def u(pkt):
-        if pkt.overhead is not None:
-            last["img"] = pkt.overhead
-        upd(pkt)
-    ctx.update = u
-    pkt = w.step(None, n=1)
-    for _ in range(100):
-        pkt = w.step(None, n=10); ctx.update(pkt)
-    marks = {"probe": lambda: [np.round(w.data.body(f'carton{c}').xpos[:2] - np.array(cfg['cartons'][c]['center']), 3).tolist() for c in 'AB']}
-    ctx.probe = marks["probe"]
-    res = dict(seed=seed, size=w.ep["size"], sku_up=w.ep["sku_up"], ballast=round(w.ep["ballast_mass"], 2))
-    t0 = time.time()
-    buf = io.StringIO()
+def run_one(seed, f1=True, f2=True, recovery=True, ablate=None, f2_persistent=False,
+            f1_at=None, f1_force=None, out=None, video=True, max_sim=600.0, f2_blackout=None):
+    w = World(seed=seed, f1=f1, f2=f2)
+    if f2_persistent:
+        w.faults.blackouts.append((0.0, max_sim + 1.0))
+    if f2_blackout is not None:
+        w.faults.blackouts.append(tuple(f2_blackout))
+    if f1_at is not None:
+        w.faults.f1_by_hold, w.faults.f1_at = False, f1_at
+    if f1_force is not None:
+        w.faults.f1_force *= f1_force / sum(w.faults.f1_force ** 2) ** 0.5
+    ctx = Ctx(w.cfg, est=ProductEstimator(w.cfg, w.commissioning_frame(), robust=ablate != "nofilter"))
+    ctx.admittance = ablate != "noadm"
+    rec = None
+    if out is not None:
+        from viz.recorder import RunRecorder
+        rec = RunRecorder(w, ctx, out, video=video)
+    err, finished = None, False
     try:
-        with contextlib.redirect_stdout(buf):
-            ok = drive(w, ctx, pick_and_pack(ctx, lambda: last["img"], marks, recovery=recovery), max_ticks=30000,
-                      monitor=task_monitor if recovery else None)
-        res["finished"] = bool(ok)
-        res["error"] = None if ok else "timeout"
-    except Exception as e:
-        res["finished"] = False
-        res["error"] = f"{type(e).__name__}: {e}"[:120]
-    true_carton = "B" if w.ep["size"] == "M" else "A"
-    res["carton_ok"] = marks.get("carton") == true_carton
-    res["step3_ok"], info = gt.item_in_carton(w, true_carton)
-    res["info"] = {k: info[k] for k in ("rel", "flat", "inside", "below_rim", "carton_shift")}
-    res["step4_ok"] = res["step3_ok"] and gt.pad_on_item(w, true_carton)
-    res["sealed_ok"], res["sealed_info"] = gt.carton_sealed(w, true_carton)
-    res["full_ok"] = bool(res["sealed_ok"] and res["carton_ok"])
-    res["qp_fallback"] = getattr(ctx.ac, "n_fallback", 0); res["qp_hold"] = getattr(ctx.ac, "n_hold", 0)
-    res["probes"] = {k: v[1] for k, v in ctx.probes.items()}
-    res["marks"] = {k: (round(v, 1) if isinstance(v, float) else v) for k, v in marks.items() if k != "probe"}
-    res["faults"] = [(round(t_, 1), n_, kw) for t_, n_, kw in w.faults.events]
-    res["recoveries"] = marks.get("recoveries", [])
-    res["wall_s"] = round(time.time() - t0, 1)
-    return res
+        try:
+            finished = drive(w, ctx, run_task(ctx, recovery), monitor=supervision(),
+                             on_tick=rec.on_tick if rec else None, max_ticks=int(max_sim / ctx.dt))
+            if not finished:
+                err = "simulation timeout"
+        except TaskAbort as e:
+            err = str(e)
+        score, details = gt.score(w)
+        r = dict(seed=seed, kind=w.kind, locked_kind=ctx.kind, success=bool(finished and score),
+                 state=ctx.state, error=err, sim_s=round(ctx.t, 3), score=details,
+                 recovery_attempts=sum(name == "recovery started" for _, name, _ in ctx.events),
+                 recoveries=sum(name == "recovery succeeded" for _, name, _ in ctx.events),
+                 waits=sum(name == "WAIT_SENSOR" for _, name, _ in ctx.events),
+                 resumed=sum(name == "sensor ready" for _, name, _ in ctx.events),
+                 f1=[dict(t=round(t, 3), **kw) for t, name, kw in w.faults.events if name == "F1_collision"],
+                 f2={name: sum(n == name for _, n, _ in w.faults.events)
+                     for name in ("F2_drop", "F2_loss", "F2_blackout_start")},
+                 faults=w.faults.events, events=ctx.events)
+        if rec is not None:
+            from viz.plots import make_all
+            rec.finish()
+            rec.save()
+            make_all(out, keyframes=rec.keyframes)
+            Path(out, "result.json").write_text(json.dumps(r, indent=2, default=float))
+        return r
+    finally:
+        if rec is not None:
+            rec.close()
+        w.close()
+
+
+def _trial(seed, recovery, ablate, f1, f2, f2_persistent):
+    with contextlib.redirect_stdout(io.StringIO()):
+        return run_one(seed, f1=f1, f2=f2, recovery=recovery, ablate=ablate, f2_persistent=f2_persistent)
+
+
+def summarize(rows):
+    attempts = sum(r["recovery_attempts"] for r in rows)
+    recoveries = sum(r["recoveries"] for r in rows)
+    return dict(trials=len(rows), success=sum(r["success"] for r in rows),
+                f1_triggered=sum(bool(r["f1"]) for r in rows),
+                f2_triggered=sum(any(r["f2"].values()) for r in rows),
+                recovery_attempts=attempts, recoveries=recoveries,
+                recovery_rate=recoveries / attempts if attempts else None,
+                waits=sum(r["waits"] for r in rows), resumed=sum(r["resumed"] for r in rows))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--start", type=int, default=0)
+    parser.add_argument("--n", type=int, default=10)
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--f1", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--f2", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--no-recovery", action="store_true")
+    parser.add_argument("--ablate", choices=("nofilter", "noadm"))
+    parser.add_argument("--f2-persistent", action="store_true")
+    parser.add_argument("--compare", action="store_true", help="Run the same seeds in all four modes")
+    parser.add_argument("--out", type=Path, default=Path("out/v1/batch"))
+    args = parser.parse_args()
+    seeds = range(args.start, args.start + args.n)
+    modes = [(True, None), (False, None), (True, "nofilter"), (True, "noadm")] if args.compare else [
+        (not args.no_recovery, args.ablate)]
+    results = {ablate or ("full" if recovery else "no-recovery"): [] for recovery, ablate in modes}
+    args.out.mkdir(parents=True, exist_ok=True)
+    with ProcessPoolExecutor(args.workers, mp_context=get_context("spawn")) as pool:
+        jobs = {pool.submit(_trial, seed, recovery, ablate, args.f1, args.f2, args.f2_persistent):
+                ablate or ("full" if recovery else "no-recovery")
+                for recovery, ablate in modes for seed in seeds}
+        for job in as_completed(jobs):
+            mode = jobs[job]
+            row = job.result()
+            results[mode].append(row)
+            print(mode, json.dumps({k: v for k, v in row.items() if k not in ("faults", "events")}, default=float),
+                  flush=True)
+    summary = {}
+    for mode, rows in results.items():
+        rows.sort(key=lambda r: r["seed"])
+        summary[mode] = summarize(rows)
+        (args.out / f"{mode}.json").write_text(json.dumps(rows, indent=2, default=float))
+    (args.out / "summary.json").write_text(json.dumps(summary, indent=2))
+    if args.compare:
+        from viz.plots import compare
+        compare(summary, args.out)
+    print("SUMMARY", json.dumps(summary), flush=True)
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--n", type=int, default=10); ap.add_argument("--start", type=int, default=0)
-    ap.add_argument("--workers", type=int, default=4); ap.add_argument("--f2", action="store_true"); ap.add_argument("--f1", action="store_true"); ap.add_argument("--no-recovery", action="store_true"); ap.add_argument("--seeds", type=str, default="")
-    ap.add_argument("--ablate", default="", choices=["", "nofilter", "noadm"]); ap.add_argument("--f2-persistent", action="store_true"); ap.add_argument("--f2-strong", action="store_true")
-    ap.add_argument("--no-record", action="store_true", help="do not append the result to PROGRESS.md")
-    a = ap.parse_args()
-    seeds = [int(x) for x in a.seeds.split(',')] if a.seeds else list(range(a.start, a.start + a.n))
-    from experiments.record import code_version
-    version = code_version()          # taken at start: workers import the sources now
-    out = []
-    with ProcessPoolExecutor(a.workers) as ex:
-        for r in ex.map(run_one, seeds, [a.f1] * len(seeds), [a.f2] * len(seeds), [not a.no_recovery] * len(seeds), [a.ablate] * len(seeds), [a.f2_persistent] * len(seeds), [a.f2_strong] * len(seeds)):
-            out.append(r); print(json.dumps(r), flush=True)
-    n = len(out)
-    s3 = sum(r["step3_ok"] for r in out); s4 = sum(r["step4_ok"] for r in out); s6 = sum(r["full_ok"] for r in out)
-    print(f"SUMMARY n={n} step3_ok={s3} step4_ok={s4} full_ok={s6} finished={sum(r['finished'] for r in out)}")
-    ftag = ('_f1' if a.f1 else '') + ('_f2' if a.f2 else '') + ('_norec' if a.no_recovery else '') + (f'_{a.ablate}' if a.ablate else '') + ('_persist' if a.f2_persistent else '') + ('_strong' if a.f2_strong else '')
-    tag = f"{seeds[0]}_{len(seeds)}{ftag}"
-    json.dump(out, open(f"out/batch_{tag}.json", "w"), indent=1)
-    if not a.no_record:
-        from experiments.record import append_progress
-        by = {}
-        for r in out:
-            k = by.setdefault(r["size"], [0, 0]); k[0] += r["full_ok"]; k[1] += 1
-
-        def why(r):
-            if r["error"]:
-                return r["error"]
-            if not r["step4_ok"]:
-                return "not flat" if not r["info"]["flat"] else "outside/high"
-            si = r["sealed_info"]
-            return "not sealed: " + ", ".join(k for k in ("in_lane", "closed", "contents") if not si[k])
-        fails = [f"{r['seed']}({r['size']}: {why(r)})" for r in out if not r["full_ok"]]
-        append_progress(f"run_batch seeds {seeds[0]}..{seeds[-1]}{' F1' if a.f1 else ''}{' F2' if a.f2 else ''}{' no-recovery' if a.no_recovery else ''}{' ablate=' + a.ablate if a.ablate else ''}{' F2-persistent' if a.f2_persistent else ''}{' F2-strong' if a.f2_strong else ''}", [
-            f"Steps 1-6 (F1 {'on' if a.f1 else 'off'}, F2 {'on' if a.f2 else 'off'}): sealed+correct carton {s6}/{n} ({100 * s6 / n:.0f}%); "
-            f"step3 {s3}/{n}, step4 {s4}/{n}; " + ", ".join(f"{k} {v[0]}/{v[1]}" for k, v in sorted(by.items())),
-            "failures: " + (", ".join(fails) if fails else "none"),
-            f"raw: out/batch_{tag}.json"], version=version)
+    main()

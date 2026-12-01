@@ -280,7 +280,7 @@ def main():
     for name, (carton, state, carton_y, steps) in chains(cfg).items():
         for g, p in ko0.items():                      # carton keep-outs where the carton stands in this chain
             model.geom_pos[g] = p + [0, carton_y - cfg["line"]["nest_y"], 0]
-        ik.set_carton(carton, state, gripper_inside=True)
+        ik.set_carton(carton, state, gripper_inside=state == "majors_folded", y=carton_y)
         best = None
         for flip in (False, True):                    # the 2F-85 is symmetric: try the grasp turned by 180 deg
             rows = run_chain(ik, steps, q_home, flip, switch=("lift",))

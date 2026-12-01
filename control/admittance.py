@@ -11,15 +11,18 @@ import numpy as np
 
 
 class Admittance:
-    def __init__(self, D=1500.0, K=0.0, xmax=0.03, tau=0.05):
+    def __init__(self, D=1500.0, K=0.0, xmax=0.03, tau=0.05, enabled=True):
         self.D, self.K, self.xmax, self.tau = D, K, xmax, tau
         self.x = 0.0
         self.f = None
+        self.enabled = enabled
 
     def reset(self, x=0.0):
         self.x, self.f = x, None
 
     def step(self, f_meas, f_ref, dt):
+        if not self.enabled:
+            return 0.0
         self.f = f_meas if self.f is None else self.f + (f_meas - self.f) * min(1.0, dt / self.tau)
         xdot = (f_ref - self.f - self.K * self.x) / self.D
         self.x = float(np.clip(self.x + xdot * dt, -self.xmax, self.xmax))
