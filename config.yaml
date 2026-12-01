@@ -61,6 +61,8 @@ line:                     # carton line along +y (one way)
   rail_y: [0.36, 0.72]    # top flap hold-down rails; the lead-in (from y=0.30) starts beyond the front minor flap held open
                           # at 140 deg (reaches y=0.21 for carton A) so a carton at the station never touches it
   rail_lead: 0.06         # length of the inclined lead-in in front of rail_y[0]
+  rail_hand_y: 0.24       # TCP handoff line, leaving 10 mm for tracking error before y=0.25
+  rail_handoff_depth: 0.05 # carton leading edge travels this far under the horizontal rail
   sealer_y: 0.65          # far enough that the left wrist, folding the +y minor, does not reach the gantry beam
   exit_y: 0.85
   guide: {height: 0.045, gap: 0.006, t: 0.012}

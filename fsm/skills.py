@@ -566,15 +566,21 @@ def fold_flaps(ctx, carton):
                 ctx.hook("minors released")
 
 
+RAIL_LIFT = 0.12
+RAIL_LIFT_SPEED = 0.15
+RAIL_TCP_TOL = 0.002
+RAIL_FOLLOW_TIMEOUT = 7.0
+
+
 def step6_press_follow(ctx, carton):
-    """Hold the seam until the front photoeye confirms the rollers have fed the major flaps under the rails."""
+    """Hand off the seam to the rails while both tools remain upstream of the lead-in."""
     ctx.step_name = "STEP6_PRESS_FOLLOW"
     cfg, line = ctx.cfg, ctx.cfg["line"]
     dims = carton_dims(cfg, carton)
     quarter = dims["iy"] / 4
     y_start = line["nest_y"]
     z_press = line["z"] + dims["closed_top"] + 0.021
-    sides = ("left", "right")
+    sides = SIDES
     start = {sd: ctx.ac.tcp(sd) for sd in sides}
     y_offset = {"left": quarter, "right": -quarter}
     force = {sd: Admittance(D=250.0, xmax=0.012) for sd in sides}
@@ -584,7 +590,8 @@ def step6_press_follow(ctx, carton):
     def pressing(sd, y, load):
         fz = ctx.ac.env_force(sd)[2]
         dz = force[sd].step(fz, load, ctx.dt)
-        return mink.SE3.from_rotation_and_translation(start[sd].rotation(), np.array([start[sd].translation()[0], y + y_offset[sd], z_press - dz]))
+        p = np.array([start[sd].translation()[0], min(y + y_offset[sd], line["rail_hand_y"]), z_press - dz])
+        return mink.SE3.from_rotation_and_translation(start[sd].rotation(), p)
 
     ctx.ac.set_carton(carton, "majors_folded", y=y_start)
     for k in range(int(2.0 / ctx.dt)):
@@ -599,39 +606,41 @@ def step6_press_follow(ctx, carton):
 
     ctx.ac.station.update(gate="down", nest_roller="on")
     t0 = ctx.t
-    release_target_y = line["rail_y"][0] + (0.06 if carton == "A" else -0.06)
-    left_up = None
-    while not ctx.pkt.station["front_under_rails"]:
+    handoff_y = line["rail_hand_y"]
+    lifted = {sd: None for sd in sides}
+    while any(lifted[sd] is None or ctx.t - lifted[sd][1] < RAIL_LIFT / RAIL_LIFT_SPEED for sd in sides):
         elapsed = ctx.t - t0
-        if elapsed > 7.0:
-            raise StationTimeout("carton front did not reach the hold-down rails")
-        active = sides if left_up is None else ("right",)
-        fy = sum(ctx.ac.env_force(sd)[1] for sd in active) / len(active)
+        if elapsed > RAIL_FOLLOW_TIMEOUT:
+            raise StationTimeout("press-follow did not reach the TCP handoff")
+        active = tuple(sd for sd in sides if lifted[sd] is None)
+        fy = sum(ctx.ac.env_force(sd)[1] for sd in active) / len(active) if active else 0.0
         dy = advance.step(-fy, 0.0, ctx.dt)
         lead = push_lead * minjerk(elapsed / 2.0) if carton == "B" else push_lead
         y = y_start + elapsed * line["speed"] + dy + lead
-        targets = {"right": pressing("right", y, 12.0)}
-        if left_up is None and y >= release_target_y:
-            ctx.ac.sync("left")
-            left_up = ctx.ac.tcp("left").translation()
-            left_lift_started = ctx.t
-            ctx.log("left seam released", follow_y=round(y, 3))
-        if left_up is None:
-            targets["left"] = pressing("left", y, 12.0)
-        else:
-            lift = min(0.12, (ctx.t - left_lift_started) * 0.15)
-            targets["left"] = mink.SE3.from_rotation_and_translation(start["left"].rotation(), left_up + [0, 0, lift])
+        targets = {}
+        for sd in sides:
+            if lifted[sd] is None:
+                tcp_y = float(ctx.ac.tcp(sd).translation()[1])
+                if tcp_y >= handoff_y - RAIL_TCP_TOL or ctx.pkt.station["front_under_rails"]:
+                    ctx.ac.sync(sd)
+                    lifted[sd] = (ctx.ac.tcp(sd).translation().copy(), ctx.t)
+                    ctx.log(f"{sd} seam released", tcp_y=round(tcp_y, 3), follow_y=round(y, 3))
+                else:
+                    targets[sd] = pressing(sd, y, 12.0)
+            if lifted[sd] is not None:
+                p0, t_lift = lifted[sd]
+                lift = min(RAIL_LIFT, (ctx.t - t_lift) * RAIL_LIFT_SPEED)
+                targets[sd] = mink.SE3.from_rotation_and_translation(start[sd].rotation(), p0 + [0, 0, lift])
         ctx.ac.set_carton(carton, "majors_folded", y=y)
         ctx.ac.track(targets)
         yield
-
-    ctx.ac.sync("right")
-    ctx.log("right seam released", duration_s=round(ctx.t - t0, 2))
+    ctx.ac.sync(*sides)
     ctx.ac.set_carton(None)
     safe = {"left": pose([0.05, 0.30, 0.40], DOWN, X),
             "right": pose([0.05, -0.30, 0.40], DOWN, X)}
     yield from movel(ctx, safe, T=2.0, flip_ok=False)
     yield from home(ctx)
+    yield from wait_status(ctx, "front_under_rails", timeout=RAIL_FOLLOW_TIMEOUT)
     yield from wait_status(ctx, "sealed", timeout=15.0)
     yield from wait_status(ctx, "carton_at_exit", timeout=10.0)
     ctx.log("step6 complete", sealed=True, carton_at_exit=True)

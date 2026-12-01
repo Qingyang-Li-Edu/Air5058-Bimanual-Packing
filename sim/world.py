@@ -307,7 +307,7 @@ class World:
             dim = carton_dims(self.cfg, self.active)
             front = self.data.body(f"carton{self.active}").xpos[1] + dim["iy"] / 2 + dim["t"]
         line = self.cfg["line"]
-        return dict(front_under_rails=front is not None and front >= line["rail_y"][0] + 0.19,
+        return dict(front_under_rails=front is not None and front >= line["rail_y"][0] + line["rail_handoff_depth"],
                     carton_at_exit=front is not None and front >= line["exit_y"],
                     infeed_stopped=not self.belts["infeed"], carton=self.active,
                     carton_at_prestation=self.carton_state == "pre", carton_at_station=self.carton_state == "station",

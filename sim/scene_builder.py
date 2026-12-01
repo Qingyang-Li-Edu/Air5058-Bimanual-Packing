@@ -310,13 +310,17 @@ def _static_cell(spec, cfg):
     r0, r1 = L["rail_y"]
     zr = L["z"] + max(carton_dims(cfg, c)["closed_top"] for c in "AB") + 0.002 + 0.006
     lead, rise = L["rail_lead"], 0.04
-    ang = np.arctan2(rise, lead)
+    half_width, thickness = 0.01, 0.012
+    # One convex profile leaves no vertical collision face at the ramp-to-flat transition.
+    profile = [(-lead, rise), (0, 0), (r1 - r0, 0),
+               (r1 - r0, thickness), (-lead, rise + thickness)]
+    spec.add_mesh(name="hold_down_rail",
+                  uservert=[v for x in (-half_width, half_width) for y, z in profile for v in (x, y, z)])
     rail = dict(type=BOX, material="steel", friction=[0.1, 0.005, 0.0001], priority=1, **HARD)
     for sx in (-1, 1):
         x = L["x"] + sx * 0.035
-        wb.add_geom(name=f"rail{sx}", size=[0.01, (r1 - r0) / 2, 0.006], pos=[x, (r0 + r1) / 2, zr], **rail)
-        wb.add_geom(name=f"rail{sx}_lead", size=[0.01, np.hypot(lead, rise) / 2, 0.006],
-                    pos=[x, r0 - lead / 2, zr + rise / 2], quat=[np.cos(-ang / 2), np.sin(-ang / 2), 0, 0], **rail)
+        wb.add_geom(name=f"rail{sx}", type=mujoco.mjtGeom.mjGEOM_MESH, meshname="hold_down_rail",
+                    pos=[x, r0, zr - thickness / 2], **{k: v for k, v in rail.items() if k != "type"})
     # case sealer gantry at sealer_y (taping is an environment action)
     ys = L["sealer_y"]
     for x in (L["x"] - 0.18, L["x"] + 0.16):
