@@ -670,3 +670,71 @@ Step 3 落箱成功 11/20 (55%)，Step 4 pad 11/20(均随 Step 3)，20/20 流程
 - probe_v2_reach (rail_y[0]=0.36, sealer_y=0.65): 0 infeasible; tightest dmin 4.0-8.3 mm (wrist vs keepout at bottom-cushion place, pad at seam release).
 - VASE seed 0 step1->vgrasp->vinsert->step4->step5 runs through: minors rebound 18.8/18.2, majors end 27.4/24.0; seated rel (0,-6mm,13mm) upright. BUT item peak g 14.7 (> g_crack 7.0) at vase lift -> brace contact still to fix. Log out/v1/vase_seed0.log.
 - pytest: 19 pass, 1 known fail (perception [3] nofilter error 13.2 < 15 mm; F2 decision pending). Seeds: PLATE 1, VASE 0. run_batch tag: none.
+
+## 2026-12-01 — VASE 抓取峰值与撑靠修复；B 大盖未折到位的根因（大盖本身未解决）
+- 无 `run_batch`，没有 code 版本标签。种子：VASE 0、PLATE 1，单次。日志均在 `out/v1/`。
+- **`grasp_vase` 峰值 14.7 g（已修）**：抬起前合拢瞬间，左手 2F-85 的 `spring_link`（TCP 上方 35 mm）压到瓶口唇沿 `item_g3`（r 26 mm），两侧 14/23 N 接触，稳态仍各约 7 N。`NECK_Z` 扫描（`vgrasp_neckz_sweep.log`）：0.105/0.112/0.118/0.125/0.132/0.138 → 峰值 37.7/34.0/31.6/14.6/1.3/1.3 g。`fsm/skills.py` `NECK_Z` 0.125 → 0.132。
+- **`brace_N=0.0`（已修）**：三层原因。（1）右手闭合轴 Z、TCP z=0.06 时连杆探到 TCP 下方约 6 cm，压在 `table_r` 和 `cushion_bottomA`（A 的垫块，放在 bin 里）上，`env_force` 约 200 N；`ik.py` 的夹爪对静态件排除了 `table/bin_/belt_infeed`，所以规划器没拦。（2）导纳 D=2000、3 s，指尖起始离瓶腹约 3 mm，循环结束时刚碰到；（3）上抬用 `movel` 从实测位姿起步，预紧力随即消失。修改：`BRACE_Z`=0.08、`BRACE_CLOSE`=X（连杆水平展开）、`BRACE_D`=800、`BRACE_T`=6 s，建立不了（<0.5×BRACE_F）则抛 `GripLost`；上抬改为共用时间基的循环，右手继续做力调节；`insert_vase` 的撤撑靠姿态用同一闭合轴。扫描见 `vgrasp_brace_sweep.log`。
+- **结果（`out/v1/vase_seed0_v3.log`）**：lift 峰值 1.3 g（原 14.7）、`brace_N` 2.0（原 0.0）、两只手指垫都夹到、入槽 `seated` 直立、峰值 1.4 g；step4 顶垫 inside。step5 仍是 minors 18.8/18.2、majors 27.4/24.0（未跨 `yield_deg`=15°）。PLATE seed 1 step5（`plate_step5_after_revert.log`）13.9/12.4 不变；`pytest` 19/20，仅感知用例 [3] 失败（未改）。
+- **B 大盖 27.4°/24.0° 的根因（实测，`vase_step5_sweep_trace*.log`、`selfcol` 脚本）**：（1）majors 阶段开始前左臂 `upper_arm_link` 与本臂夹爪 −1.6 mm（穿插），sweep 第一帧左手跟踪误差 50 mm，接触 377 N；`ik.py` 碰撞对里没有“本臂连杆 vs 本臂夹爪”。腕力传感器读到假接触力，导纳后撤到 −30 mm 并在 6 s 内回不来（恢复速率 (4−f)/1500 ≈ 1–3 mm/s），手悬在盖板上方，大盖只被带到折痕休息角。（2）补上自碰撞对后（`teach_fold` 重新示教，`teach_fold_selfcol.log`：B majors LN tilt −20，A 的 majors 姿态不变），左臂误差降到 <1 mm，但大盖在 a≈60–66° 压到已回弹到约 18° 的小盖，major–minor 接触 48–81 N、指垫 43–55 N，导纳再次后撤到 −25 mm，终态 25.4°/23.9°。
+- **自碰撞对没有保留**：该改动使 PLATE 大盖变差（majors 90.9/32.6，右臂 sweep 起点跟踪误差 180 mm，`right/shoulder_link`–`wrist_1_link` 300 N；`plate_step5_sweep_trace` 日志 `plate_step5_sweep_trace.log`）。已还原 `control/ik.py`、`control/motion.py`、`config.yaml`，完整补丁存在 `out/v1/wip_selfcol_bmajors.patch`（含 `move_to` 抬高量尝试、majors 进场间隙 0.015、B majors 新种子与 `order: [right, left]`）。注意：`config.yaml` 在中途被工作区外的操作改过（A/B 小盖种子也变了），已一并还原到提交版本。
+- 待办：（1）折盖导纳的防积分饱和与“假接触”滤除（只用法向力、大力时不要后撤到 −30 mm，或限制后撤量）；（2）major 压 minor 时的 48–81 N 接触是折痕/接触模型问题还是顺序问题，需单独评估（PLATE 同样出现 81 N）；（3）自碰撞对需配合 A 大盖 `movel` 下降段重新教，再做 PLATE 回归。
+
+
+## 2026-12-01 — 自碰撞约束后示教与双物品回归
+- `experiments/teach_fold.py` 完成。可行示教为 A minors tilt 20、A majors LF tilt 0、B minors tilt 10、B majors LF tilt -20、B majors LN tilt -20。A majors LN 无全链可行姿态。IK 种子与顺序已写入 `config.yaml`，A majors 顺序为 `[left, right]`，B majors 顺序为 `[right, left]`。
+- `probe_v2_reach.py` 使用自碰撞约束与新 fold 参数复跑，`0 pose(s) not feasible`。日志：`out/v1/probe_reach_selfcol.log`。
+- VASE seed 0 完整链 `step1 -> vgrasp -> vinsert -> step4 -> step5` 通过。`brace_N=1.7 N`，lift peak `1.3 g`，入槽 peak `1.5 g`，双臂指垫接触，`seated=True` 且 upright，Step 5 minors 回弹 `18.8/18.2 deg`，majors 最终 `25.4/23.9 deg`。日志：`out/v1/vase_seed0_selfcol.log`。
+- PLATE seed 1 完整链通过。滑边与抬升阶段 peak `6.4 g`，双臂夹持，入槽 `seated=True` 且 carton yaw `0.0 deg`，Step 5 minors 回弹 `16.3/18.4 deg`，majors 最终 `13.4/12.5 deg`。日志：`out/v1/plate_seed1_selfcol.log`。Step 5 单独复测日志：`out/v1/plate_step5_selfcol_standoff33.log`。
+- 为使 A majors 在自碰撞约束下两臂均能进场，`fsm/skills.py` A 箱大盖预备法向间隙设为 `FLAP_CLEAR+0.018`，B 箱保持原示教间隙。未使用自碰撞补丁运行的早期 VASE 日志已废弃。
+- `pytest tests -q`：19 passed，1 known failure，`tests/test_perception.py::test_damaged_frames_do_not_pull_the_estimate[3]`，raw 最大误差 `13.209 mm` 未超过原断言 `15 mm`。未放宽断言。日志：`out/v1/pytest_selfcol.log`。
+- 待办：继续推进 Step 6 压盖随动与整链集成，并核查接缝就位和封箱状态。
+
+## 2026-12-01 — Step 5 导纳修复、接缝观测与 Step 6 全链回归
+- Step 5 majors 末态新增接缝观测。VASE seed 0 的对照日志确认旧问题为 major-minor 接触峰值 `133.7 N`，双腕法向峰值 `60.1/55.2 N`，导纳最低 `-26.1/-27.3 mm`，扫掠结束未恢复，最终大盖 `25.3/23.9 deg`。日志：`out/v1/vase_step5_baseline_diag.log`。
+- `fsm/skills.py` 将扫掠退避限幅设为 `-10 mm`，降低恢复阻尼，并在 majors 结束记录 TCP 接缝误差、导纳偏移、法向力和 `seam_ok`。VASE seed 0 Step 5 为大盖 `13.0/10.1 deg`、接缝误差 `0.0/0.0 mm`、导纳 `-7.0/-5.9 mm`、法向力 `0.9/0.9 N`、`seam_ok=True`。PLATE seed 1 为大盖 `11.7/11.1 deg`、接缝误差 `0.1/0.1 mm`、导纳 `-4.8/-5.9 mm`、`seam_ok=True`。日志：`out/v1/vase_seed0_step6.log`、`out/v1/plate_seed1_step6.log`。
+- 实现 `step6_press_follow`。双臂保留前向压盖偏置，按纸箱尺寸差异化撤离，导轨进入后先高位安全撤离再回 HOME。`sim/world.py` 增加前缘进入导轨和到达出口的 PLC 状态，`dev_run.py` 增加 Step 6 命令和封箱完成判定。
+- VASE seed 0 Step 1→6 通过。完整链峰值 `6.2 g`，`sealed=True`，纸箱前缘 `0.880 m`，四片盖最终 `0.0/0.0/0.4/0.4 deg`，`complete=True`。PLATE seed 1 Step 1→6 通过。完整链峰值 `6.4 g`，`sealed=True`，纸箱前缘 `0.880 m`，四片盖最终 `0.0/0.0/0.4/0.4 deg`，`complete=True`。日志：`out/v1/vase_seed0_step6.log`、`out/v1/plate_seed1_step6.log`。
+- `pytest tests -q`：19 passed，1 known failure，`test_perception.py::test_damaged_frames_do_not_pull_the_estimate[3]`，raw 最大误差 `13.209 mm`，未修改断言。日志：`out/v1/pytest_step6.log`。
+- 待办：继续做 Step 6 多种子统计和压盖随动鲁棒性验证，随后接入状态机的恢复路径。
+
+## 2026-12-01：无故障十种子安全基线
+- 固定从种子 0 起按顺序选取各品类前 5 个。PLATE 为 1、6、9、11、14，VASE 为 0、2、3、4、5。F1/F2 关闭，仅 R1/R2。安全完成要求物品完好且就位、Step 5 大盖低于 15° 且接缝就位、封箱且前缘到出口、无机械臂与导轨或封箱机接触。
+- 原 VASE seed 0 的峰值为 `6.232 g`，仿真 `163.480 s`，滚筒启动后 `0.166 s`，箱中心 `y=0.0504 m`。10 ms 窗口内主要接触为 `item_g3 ~ cartonB_minorg-1`（9.486 N）和 `item_g0 ~ cushion_bottomB_g7`（8.602 N）。此时处于前向偏置 120 mm 阶跃后的起步随动。后续腕部与导轨发生接触。线端接触峰值约 1.77 N、在 `173.130 s`，与物品峰值时刻分离。
+- B 箱将 120 mm 前向偏置改为 2 s 最小加加速度过渡。保留 12 N 下压参考和原线体的对照试验中，VASE seed 0 降至 `2.882 g`，仍发生夹爪与导轨接触。缩小前向偏置、改导轨衔接及提前撤离的联合试验因卡滞撤回。
+- 原 PLATE seed 1 的峰值为 `6.373 g`，仿真 `74.876 s`，在第二轮滑边拖动。`table ~ item_g0` 为 28.336 N，`belt_infeed ~ item_g0` 为 23.967 N。最高拖速降至 30 mm/s 反升至 `7.008 g`，独立限位下降与 6 N 下压的试验达到 `7.06 g`。均恢复原参数。未改变 `g_crack=7.0`。
+- Step 5 `seam_ok` 排除贴近负限幅的偏移，阈值从 `>-10.1 mm` 改为 `>-9.9 mm`。F2 测试读取 `faults.f2` 的包长 8000 和每帧 1–4 包，两个误差断言保持原值。`pytest tests -q` 实测 `20 passed`，见 `out/v1/pytest_baseline.log`。
+- PLATE 安全完成 0/5、封箱 0/5、到出口 0/5；VASE 安全完成 0/5、封箱 0/5、到出口 0/5。下表为已完成的十种子试验。恢复原线体后的复测仍缺完整结果。 尚未达到状态机或故障模型集成的安全门。
+
+| 种子 | 整链峰值 g | 滑边 g | Step 6 g | Step 5 大盖 ° | 封箱/出口 | 手臂接触对数 | 状态 |
+|---|---:|---:|---:|---|---|---:|---|
+| VASE 0 | 4.31 | — | 4.31 | 13.00/10.05 | 否/否 | 4 | StationTimeout: carton front did not reach the hold-down rails |
+| PLATE 1 | 7.06 | 7.06 | 1.29 | 12.24/11.07 | 否/否 | 0 | StationTimeout: carton front did not reach the hold-down rails |
+| VASE 2 | 2.51 | — | 2.51 | 12.80/9.92 | 否/否 | 0 | StationTimeout: PLC status sealed not reached within 15.0 s |
+| VASE 3 | 2.73 | — | 2.73 | 12.69/9.92 | 否/否 | 10 | StationTimeout: carton front did not reach the hold-down rails |
+| VASE 4 | 3.53 | — | 3.53 | 12.85/10.19 | 否/否 | 4 | StationTimeout: carton front did not reach the hold-down rails |
+| VASE 5 | 2.55 | — | 2.55 | 12.79/9.82 | 否/否 | 0 | StationTimeout: PLC status sealed not reached within 15.0 s |
+| PLATE 6 | 1.00 | 1.00 | — | — | 否/否 | 0 | MotionFailed: IK failed for ['left', 'right'] |
+| PLATE 9 | 6.25 | 6.25 | 1.48 | 12.26/11.56 | 否/否 | 0 | StationTimeout: carton front did not reach the hold-down rails |
+| PLATE 11 | 11.15 | 11.15 | 1.23 | 12.23/11.42 | 否/否 | 0 | StationTimeout: carton front did not reach the hold-down rails |
+| PLATE 14 | 5.90 | 5.90 | — | — | 否/否 | 0 | MotionFailed: slide-to-edge: plate not at the edge after the allowed rounds |
+
+| 品类 | 阶段 | 样本数 | 各样本峰值 g（升序） | 最大 g |
+|---|---|---:|---|---:|
+| PLATE | step1 | 5 | 1.00, 1.00, 1.00, 1.00, 1.00 | 1.00 |
+| PLATE | slide | 5 | 1.00, 5.90, 6.25, 7.06, 11.15 | 11.15 |
+| PLATE | pinch | 3 | 1.31, 1.36, 1.39 | 1.39 |
+| PLATE | hang | 3 | 0.00, 0.00, 0.00 | 0.00 |
+| PLATE | insert | 3 | 1.06, 1.09, 1.09 | 1.09 |
+| PLATE | step4 | 3 | 1.13, 1.13, 1.24 | 1.24 |
+| PLATE | step5 | 3 | 2.49, 2.71, 2.93 | 2.93 |
+| PLATE | step6 | 3 | 1.23, 1.29, 1.48 | 1.48 |
+| VASE | step1 | 5 | 1.00, 1.00, 1.00, 1.00, 1.00 | 1.00 |
+| VASE | vgrasp | 5 | 1.29, 1.34, 1.49, 1.58, 2.03 | 2.03 |
+| VASE | vinsert | 5 | 1.25, 1.26, 1.31, 1.43, 1.46 | 1.46 |
+| VASE | step4 | 5 | 1.17, 1.18, 1.19, 1.38, 1.60 | 1.60 |
+| VASE | step5 | 5 | 1.87, 2.11, 2.29, 2.46, 2.58 | 2.58 |
+| VASE | step6 | 5 | 2.51, 2.55, 2.73, 3.53, 4.31 | 4.31 |
+
+- 日志：`out/v1/baseline_multiseed.log`、`out/v1/baseline_force_diagnosis.log`、`out/v1/baseline_force_ramp.log`。峰值按 10 ms 力窗计，以 2 ms 物理步采集。
+- 在接入状态机和故障模型前，优先解决 Step 6 导轨接触和卡滞，复现 PLATE 超阈种子的滑边接触与 IK 路径。通过原十种子安全门后再合并控制改动。

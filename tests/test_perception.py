@@ -57,6 +57,7 @@ def test_zero_run_detector():
 @pytest.mark.parametrize("seed", [2, 3])
 def test_damaged_frames_do_not_pull_the_estimate(seed):
     w, bg = stopped_world(seed)
+    f2 = w.cfg["faults"]["f2"]
     robust, raw = ProductEstimator(w.cfg, bg), ProductEstimator(w.cfg, bg, robust=False)
     rng = np.random.default_rng(seed)
     for _ in range(8):                                          # clean frames first: tracks initialised
@@ -69,8 +70,9 @@ def test_damaged_frames_do_not_pull_the_estimate(seed):
         pkt = w.step()
         if pkt.overhead is not None:
             n += 1
-            starts = rng.integers(0, 640 * 480, 6).tolist()      # six lost packets
-            pkt.overhead = apply_fault_image(pkt.overhead, "loss", dict(starts=starts, packet_px=2800))
+            count = rng.integers(*f2["n_lost"], endpoint=True)
+            starts = rng.integers(0, pkt.overhead.shape[0] * pkt.overhead.shape[1], count).tolist()
+            pkt.overhead = apply_fault_image(pkt.overhead, "loss", dict(starts=starts, packet_px=f2["packet_px"]))
         robust.update(pkt)
         raw.update(pkt)
         if pkt.overhead is not None:
