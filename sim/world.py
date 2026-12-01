@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import mujoco
 import numpy as np
 
-from sim.scene_builder import HOME_Q, build, carton_dims, holder_positions, load_cfg, product_rest_z
+from sim.scene_builder import HOME_Q, build, carton_dims, holder_positions, load_cfg, product_rest_z, smoothstep
 from sim.uncertainty import FaultModel, apply_fault_image, sample_episode
 
 ARM_J = ["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint", "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"]
@@ -88,9 +88,13 @@ class World:
         self.holder_mass = m.body_subtreemass[m.body("holder_carriage").id]
         self.holder_carriage = m.joint("holder_travel").qposadr[0]
         self.holder_carriage_dof = m.joint("holder_travel").dofadr[0]
+        self.holder_latches = [m.equality(f"{name}_height_latch").id for name in self.holder_nominal]
         self.holder_servos = {name: (m.joint(name).qposadr[0], m.joint(name).dofadr[0])
                               for name in ("holder_lower", *self.holder_nominal, "holder_minor-1_side",
-                                           "holder_minor1_side")}
+                                           "holder_minor1_side", *(f"{name}_height" for name in self.holder_nominal))}
+        self.holder_weights = {f"{name}_height": m.body(name).mass[0] * m.opt.gravity[2]
+                               for name in self.holder_nominal}
+        self.holder_weights["holder_lower"] = self.holder_mass * m.opt.gravity[2]
         self.gate_up = True
         self.taped = False
         self.sealer_done = False
@@ -148,18 +152,20 @@ class World:
 
     def _move_holders(self):
         d, line = self.data, self.cfg["line"]
-        fraction = 0.0
+        h = line["holders"]
+        upright, retract = 0.0, 0.0
         if self.holder_release_t is not None:
-            fraction = min((d.time - self.holder_release_t) / line["holders"]["retract_s"], 1.0)
+            elapsed = d.time - self.holder_release_t
+            upright = smoothstep(min(elapsed / h["upright_s"], 1.0))
+            retract = np.clip((elapsed - h["upright_s"]) / h["retract_s"], 0.0, 1.0)
         elif self.active is None:
-            fraction = 1.0
-        for name, target in self._holder_targets(self.active or "B", fraction).items():
+            retract = 1.0
+        for name, target in self._holder_targets(self.active or "B", retract, upright).items():
             qadr, dof = self.holder_servos[name]
             d.qfrc_applied[dof] = HOLDER_SERVO_K * (target - d.qpos[qadr]) - HOLDER_SERVO_D * d.qvel[dof]
-            if name == "holder_lower":
-                d.qfrc_applied[dof] -= self.holder_mass * self.model.opt.gravity[2]
+            d.qfrc_applied[dof] -= self.holder_weights.get(name, 0.0)
         target, speed = line["feed_y"], 0.0
-        if self.holder_release_t is not None:
+        if self.holder_release_t is not None and elapsed > h["upright_s"]:
             target = line["nest_y"]
         elif self.active:
             # The line-axis servo follows the carton encoder while the four stops are engaged.
@@ -170,13 +176,16 @@ class World:
             HOLDER_TRAVEL_K * (target - d.qpos[self.holder_carriage])
             + HOLDER_TRAVEL_D * (speed - d.qvel[self.holder_carriage_dof]))
 
-    def _holder_targets(self, carton, fraction):
-        positions = holder_positions(self.cfg, carton, 0, fraction)
-        targets = {"holder_lower": positions["holder_minor1"][2] - self.holder_nominal["holder_minor1"][2]}
+    def _holder_targets(self, carton, retract, upright=0.0):
+        positions = holder_positions(self.cfg, carton, 0, retract, upright)
+        # Use the common lift for the carton height and final descent. Each guide follows its own hinge arc.
+        lower = positions["holder_minor1"][2] - self.holder_nominal["holder_minor1"][2]
+        targets = {"holder_lower": lower}
         for name, pos in positions.items():
             side = -1 if name.endswith("-1") else 1
             axis = 0 if "major" in name else 1
             targets[name] = side * (pos[axis] - self.holder_nominal[name][axis])
+            targets[f"{name}_height"] = pos[2] - self.holder_nominal[name][2] - lower if upright else 0.0
             if axis == 1:
                 targets[f"{name}_side"] = pos[0] - self.holder_nominal[name][0]
         return targets
@@ -185,10 +194,10 @@ class World:
         if self.holder_release_t is None:
             return False
         h = self.cfg["line"]["holders"]
-        if self.data.time < self.holder_release_t + h["retract_s"]:
+        if self.data.time < self.holder_release_t + h["upright_s"] + h["retract_s"]:
             return False
         return all(abs(self.data.qpos[self.holder_servos[name][0]] - target) < h["clear_tol"]
-                   for name, target in self._holder_targets(self.active, 1.0).items())
+                   for name, target in self._holder_targets(self.active, 1.0, 1.0).items())
 
     def _belt_velocity(self, name):
         if not self.belts[name]:
@@ -345,6 +354,7 @@ class World:
         elif key == "holders" and value == "retracted":
             self.holders = False
             self.holder_release_t = d.time
+            d.eq_active[self.holder_latches] = False
         elif key == "gate" and value == "down":
             self._lower("gate")
             self.gate_up = False

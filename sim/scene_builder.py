@@ -41,6 +41,10 @@ def quat_z(deg):
     return [np.cos(a), 0, 0, np.sin(a)]
 
 
+def smoothstep(u):
+    return u * u * (3 - 2 * u)
+
+
 def _lookat(pos, target, up=(0, 0, 1)):
     z = np.asarray(pos, float) - np.asarray(target, float)
     z /= np.linalg.norm(z)
@@ -237,25 +241,31 @@ def carton_dims(cfg, name):
                 closed_top=depth + 3 * t + 0.0005)       # top face of the closed majors (carton frame)
 
 
-def holder_positions(cfg, carton, y, retracted=0.0):
+def holder_positions(cfg, carton, y, retracted=0.0, upright=0.0):
     line = cfg["line"]
     h, d = line["holders"], carton_dims(cfg, carton)
     positions = {}
     for major, key, axis in ((True, "holder_deg", 0), (False, "minor_holder_deg", 1)):
-        angle = np.radians(cfg["cartons"][key])
+        open_angle = np.radians(cfg["cartons"][key])
+        angle = open_angle + (np.radians(h["upright_deg"]) - open_angle) * upright
         r = h["reach"] * d["fd"]
         rim = line["z"] + d["ztop"] + (d["t"] + 0.0005 if major else 0)
         # Position the inner surface of each round guide tangent to the open board.
-        outset = (d["ix"] if major else d["iy"]) / 2 + d["t"] - r * np.cos(angle)
-        outset -= h["radius"] * np.sin(angle)
+        hinge = (d["ix"] if major else d["iy"]) / 2 + d["t"]
+        outset = hinge - r * np.cos(angle) - h["radius"] * np.sin(angle)
         z = rim + r * np.sin(angle) - h["radius"] * np.cos(angle)
+        parked = hinge - r * np.cos(open_angle) - h["radius"] * np.sin(open_angle) + h["retract"]
+        parked_z = rim + r * np.sin(open_angle) - h["radius"] * np.cos(open_angle) - h["lower"]
+        # Lift above the free edge before sliding out over the flap, then descend to the original parked position.
+        lift, slide, lower = smoothstep(np.clip(3 * retracted - np.arange(3), 0.0, 1.0))
+        over_tip = rim + d["fd"] + d["t"] + h["radius"] + h["clear_tol"]
+        z += lift * (over_tip - z)
+        z += lower * (parked_z - z)
         for side in (-1, 1):
             point = np.array([line["x"], y, z])
-            slide = min(2 * retracted, 1)
-            point[axis] += side * (outset + h["retract"] * slide)
+            point[axis] += side * (outset + (parked - outset) * slide)
             if not major:
                 point[0] -= h["minor_side_travel"] * slide
-            point[2] -= h["lower"] * max(2 * retracted - 1, 0)
             positions[f"holder_{'major' if major else 'minor'}{side}"] = point
     return positions
 
@@ -290,6 +300,13 @@ def _flap_holders(spec, cfg, robot_only):
             if not major:
                 slide.add_joint(name=f"{name}_side", type=mujoco.mjtJoint.mjJNT_SLIDE, axis=[1, 0, 0],
                                 damping=0.5, armature=0.002)
+            height = f"{name}_height"
+            slide.add_joint(name=height, type=mujoco.mjtJoint.mjJNT_SLIDE, axis=[0, 0, 1],
+                            damping=0.5, armature=0.002)
+            # A transport latch fixes the guide to the common lift until the upright stroke starts.
+            spec.add_equality(name=f"{height}_latch", type=mujoco.mjtEq.mjEQ_JOINT,
+                              objtype=mujoco.mjtObj.mjOBJ_JOINT, name1=height,
+                              solref=HARD["solref"], solimp=[0.999, 0.999, 0.001, 0.5, 2])
             slide.add_geom(mass=0.015, **kwargs)
     # End uprights anchored to the side of the line frame.
     for side in (-1, 1):

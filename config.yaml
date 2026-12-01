@@ -68,7 +68,8 @@ line:                     # carton line along +y (one way)
   exit_y: 0.85
   guide: {height: 0.045, gap: 0.006, lateral_gap: 0.0015, t: 0.012}
   holders: {radius: 0.003, reach: 0.90, guide_half_length: 0.065, retract: 0.04,
-            minor_half_length: 0.018, minor_side_travel: 0.15, lower: 0.205, retract_s: 0.60, clear_tol: 0.004}
+            minor_half_length: 0.018, minor_side_travel: 0.15, lower: 0.205,
+            upright_deg: 92, upright_s: 1.05, retract_s: 0.60, clear_tol: 0.004}
   tray_x: [0.25, 0.34]    # catch tray between the line and the bench edge
 
 cartons:                  # RSC (FEFCO 0201): majors on the +-x walls (seam along the flow), minors on the +-y ends
