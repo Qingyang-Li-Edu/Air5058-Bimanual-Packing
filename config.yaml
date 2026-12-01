@@ -125,8 +125,8 @@ taught:                   # taught points of the cell program (joint seeds found
 
 fold:                     # flap-folding postures (experiments/teach_fold.py): tool tilt about the hinge and the IK seed
   A:                      # of the first sweep pose, per carton type; majors: LF = left hand far wall, LN = left hand near wall
-    minors: {tilt: 30, left: [0.054, -1.5707, 2.3882, -2.2965, -2.6089, 4.8188], right: [-0.7624, -0.8168, 2.0141, -0.501, -0.894, 2.6593]}
-    majors: {assign: LF, tilt: 0, order: [right, left], left: [-0.416, -0.5457, 0.8571, -0.3114, -1.9868, -3.1416], right: [0.7437, -1.9009, 2.7786, -0.8776, 2.3145, 0.0]}
+    minors: {tilt: 20, left: [0.1174, -1.4726, 2.3798, -2.1667, -2.7741, -1.2387], right: [-0.7982, -0.9548, 2.0541, -0.6291, -0.8554, -3.4633]}
+    majors: {assign: LF, tilt: 0, order: [left, right], left: [-0.416, -0.5457, 0.8571, -0.3114, -1.9868, -3.1416], right: [0.7437, -1.9009, 2.7786, -0.8776, 2.3145, 0.0]}
   B:
-    minors: {tilt: 20, left: [0.0089, -1.4471, 2.4561, -2.5552, -2.7924, -1.5446], right: [-0.7197, -0.9773, 2.0941, -0.6122, -0.786, 2.7695]}
-    majors: {assign: LN, tilt: 0, left: [-2.3899, -1.8059, 2.7137, -0.9077, -0.8191, 0.0], right: [0.0824, -0.519, 0.7936, -0.2746, -1.4884, -3.1416]}
+    minors: {tilt: 10, left: [0.0454, -1.3777, 2.4484, -2.3928, -2.9591, -1.3181], right: [-0.7433, -0.6312, 2.2084, 1.8193, 0.7597, -0.1867]}
+    majors: {assign: LN, tilt: -20, order: [right, left], left: [-2.2805, -1.1842, 2.6675, -0.9731, -0.7772, -0.3799], right: [0.0842, -0.7285, 0.9787, -0.6004, -1.4917, 3.1704]}   # re-taught with the own-arm self-collision pair (the old seed put the upper arm into the gripper base)

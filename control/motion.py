@@ -43,10 +43,15 @@ def move_to(ctx, targets, T=None, seeds=None, via_home=True, flip_ok=True, order
             now = ctx.ac.tcp(side)
             up = mink.SE3.from_rotation_and_translation(now.rotation(), now.translation() + [0, 0, 0.12])
             q_up = ctx.ac.solve({side: up}, [{side: ctx.pkt.q[side]}], flip_ok=False)
-            T_hi = mink.SE3.from_rotation_and_translation(targets[side].rotation(), targets[side].translation() + [0, 0, 0.25])
-            q_hi = ctx.ac.solve({side: T_hi}, [{side: q[side]}, {side: np.array(HOME_Q)}], flip_ok=False)
-            if (q_up is None or q_hi is None or not ctx.ac.path_clear({side: q_up[side]})
-                    or not ctx.ac.path_clear({side: q_hi[side]}, {side: q_up[side]})):
+            q_hi = None
+            for dz in (0.25, 0.15, 0.35, 0.45):        # first raised pose from which a clear route exists
+                T_hi = mink.SE3.from_rotation_and_translation(targets[side].rotation(), targets[side].translation() + [0, 0, dz])
+                cand = ctx.ac.solve({side: T_hi}, [{side: q[side]}, {side: np.array(HOME_Q)}], flip_ok=False)
+                if (cand is not None and q_up is not None and ctx.ac.path_clear({side: q_up[side]})
+                        and ctx.ac.path_clear({side: cand[side]}, {side: q_up[side]})):
+                    q_hi = cand
+                    break
+            if q_hi is None:
                 raise MotionFailed(f"joint-space path of the {side} arm is not collision free (also not from above)")
             yield from movel(ctx, {side: up}, vmax=0.10, flip_ok=False)
             yield from movej(ctx, {side: q_hi[side]}, T or 3.0)

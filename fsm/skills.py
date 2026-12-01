@@ -6,6 +6,7 @@ import numpy as np
 from control.admittance import Admittance
 from control.ik import pose
 from control.motion import MotionFailed, move_to, movel, wait
+from control.trajectory import minjerk
 from sim.scene_builder import HOME_Q, carton_dims, web_pose
 
 DOWN = (0, 0, -1)
@@ -335,7 +336,11 @@ def insert_plate(ctx):
 
 # ------------------------------------------------------------------------------------------------ VASE: grasp + insert
 BRACE_F = 2.0             # N, the bracing hand's fingertips against the vase belly
-NECK_Z = 0.125            # TCP height of the neck pinch above the vase foot
+NECK_Z = 0.132            # TCP height of the neck pinch above the vase foot
+BRACE_D = 800.0           # N s/m, admittance damping of the brace approach
+BRACE_T = 6.0             # s, time allowed to establish the brace force
+BRACE_Z = 0.08            # TCP height of the bracing fingertips on the belly
+BRACE_CLOSE = X           # closing axis of the bracing hand
 
 
 def grasp_vase(ctx):
@@ -353,31 +358,40 @@ def grasp_vase(ctx):
     vx, vy, _ = est.pose
     seeds = [{sd: np.array(q) for sd, q in cfg["taught"]["vase_grasp"].items()}]
     yield from move_to(ctx, {"left": pose([vx, vy, NECK_Z + 0.12], DOWN, X),
-                             "right": pose([vx, vy - brace - 0.07, 0.06], Y, Z)}, seeds=seeds)
-    yield from movel(ctx, {"left": pose([vx, vy, NECK_Z], DOWN, X), "right": pose([vx, vy - brace - 0.01, 0.06], Y, Z)},
+                             "right": pose([vx, vy - brace - 0.07, BRACE_Z], Y, BRACE_CLOSE)}, seeds=seeds)
+    yield from movel(ctx, {"left": pose([vx, vy, NECK_Z], DOWN, X), "right": pose([vx, vy - brace - 0.004, BRACE_Z], Y, BRACE_CLOSE)},
                      vmax=0.05, flip_ok=False)
     ctx.ac.grip_to("left", V, FORCE["VASE"])
     yield from wait(ctx, 1.0)
     if not 0.6 * V < ctx.ac.gap("left") < 1.3 * V:
         raise GripLost(f"neck gripper gap {ctx.ac.gap('left') * 1e3:.1f} mm, expected about {V * 1e3:.0f} mm")
-    adm = Admittance(D=2000.0, xmax=0.03)                          # brace: creep in +y until BRACE_F on the belly
+    adm = Admittance(D=BRACE_D, xmax=0.03)
     base = ctx.ac.tcp("right")
-    for _ in range(int(3.0 / ctx.dt)):
-        f = -ctx.ac.env_force("right")[1]                          # belly pushes back towards -y
+    f = 0.0
+    for _ in range(int(BRACE_T / ctx.dt)):
+        f = -ctx.ac.env_force("right")[1]
         x = adm.step(f, BRACE_F, ctx.dt)
-        ctx.ac.track({"right": base @ mink.SE3.from_translation(np.array([0, 0, x]))})     # TCP z = approach (+y)
+        ctx.ac.track({"right": base @ mink.SE3.from_translation(np.array([0, 0, x]))})
         yield
-        if f > 0.8 * BRACE_F and abs(adm.x) > 0.002:
+        if f > 0.8 * BRACE_F:
             break
+    if f < 0.5 * BRACE_F:
+        raise GripLost(f"brace not established: {f:.2f} N on the belly after {BRACE_T:.0f} s")
     ctx.held = {"left": ctx.ac.tcp("left").inverse() @ mink.SE3.from_translation(np.array([vx, vy, 0.0])),
                 "rel_right": ctx.ac.tcp("left").inverse() @ ctx.ac.tcp("right")}
     ctx.hold_armed = True
-    up = {sd: mink.SE3.from_rotation_and_translation(ctx.ac.tcp(sd).rotation(), ctx.ac.tcp(sd).translation() + [0, 0, 0.10])
-          for sd in SIDES}
-    yield from movel(ctx, up, vmax=0.06, flip_ok=False)
+    left0, lift, T = ctx.ac.tcp("left"), 0.10, 2.5
+    n = int(T / ctx.dt)
+    for k in range(1, n + 1):
+        sp = k / n
+        dz = lift * (10 * sp ** 3 - 15 * sp ** 4 + 6 * sp ** 5)
+        up = mink.SE3.from_translation(np.array([0, 0, dz]))
+        x = adm.step(-ctx.ac.env_force("right")[1], BRACE_F, ctx.dt)
+        ctx.ac.track({"left": up @ left0, "right": up @ base @ mink.SE3.from_translation(np.array([0, 0, x]))})
+        yield
     yield from wait(ctx, 0.6)
     ctx.ac.payload["left"] = -float(ctx.ac.env_force_raw("left")[2])
-    ctx.log("vase lifted", payload_N=round(ctx.ac.payload["left"], 1), brace_N=round(-float(ctx.ac.env_force("right")[1]), 1))
+    ctx.log("vase lifted", payload_N=round(ctx.ac.payload["left"], 1), brace_N=round(f, 1))
 
 
 def insert_vase(ctx):
@@ -400,7 +414,7 @@ def insert_vase(ctx):
     yield from wait_status(ctx, "carton_at_station", timeout=30.0)
     ready = left_at(rim + 0.02)
     yield from movel(ctx, {"left": ready, "right": ready @ rel}, vmax=0.05, flip_ok=False)
-    away = pose([L["x"], L["nest_y"] - 0.16, 0.20], Y, Z)
+    away = pose([L["x"], L["nest_y"] - 0.16, 0.20], Y, BRACE_CLOSE)
     yield from movel(ctx, {"right": away}, vmax=0.10, flip_ok=False)         # brace off, the neck hand carries alone
     yield from wait(ctx, 0.5)
     ctx.ac.payload["left"] = -float(ctx.ac.env_force_raw("left")[2])
@@ -482,8 +496,10 @@ def sweep(ctx, jobs, tilt, T=6.0, a0=np.radians(90.0), a1=np.radians(-2.0)):
     the normal offset of every fingertip is regulated by the admittance law to FLAP_F, so each hand follows its flap
     wherever the crease lets it lie."""
     adm = {s: Admittance(D=1500.0, xmax=0.03, tau=0.05) for s in jobs}
+    retreat_limit = -0.010
     n = int(T / ctx.dt)
     contact = {s: False for s in jobs}
+    last = {}
     for k in range(1, n + 1):
         sp = k / n
         a = a0 + (a1 - a0) * (10 * sp ** 3 - 15 * sp ** 4 + 6 * sp ** 5)
@@ -492,10 +508,14 @@ def sweep(ctx, jobs, tilt, T=6.0, a0=np.radians(90.0), a1=np.radians(-2.0)):
             f = float(ctx.ac.env_force(sd) @ fl.normal(a))
             contact[sd] = contact[sd] or f > 1.0
             x = adm[sd].step(f, FLAP_F if contact[sd] else 0.5, ctx.dt)
+            if x < retreat_limit:
+                x = retreat_limit
+                adm[sd].x = x
             tg[sd] = fl.tcp(a, FLAP_CLEAR - x, along, tilt)
+            last[sd] = dict(f=f, x=x, target=tg[sd])
         ctx.ac.track(tg)
         yield
-    return contact
+    return dict(contact=contact, last=last, angle=a1)
 
 
 def fold_flaps(ctx, carton):
@@ -519,7 +539,8 @@ def fold_flaps(ctx, carton):
     for name, jobs in stages:
         tilt = np.radians(fc[name]["tilt"])
         seed = [{sd: np.array(fc[name][sd]) for sd in SIDES}]
-        pre = {sd: fl.tcp(np.radians(90.0), FLAP_CLEAR + 0.01, along, tilt) for sd, (fl, along) in jobs.items()}
+        stand_off = FLAP_CLEAR + (0.01 if name == "minors" else (0.018 if carton == "A" else 0.0))
+        pre = {sd: fl.tcp(np.radians(90.0), stand_off, along, tilt) for sd, (fl, along) in jobs.items()}   # fits at the sweep start
         # the planner sees the standing flaps as obstacles on the way in (a swinging arm must not knock them over); the
         # sweep itself touches them, so their keep-outs are off there
         ctx.ac.set_carton(carton, "flaps_standing" if name == "minors" else "majors_standing", y=cfg["line"]["nest_y"])
@@ -527,10 +548,90 @@ def fold_flaps(ctx, carton):
         yield from wait(ctx, 1.0 if name == "minors" else 0.5)
         yield from move_to(ctx, pre, seeds=seed, order=tuple(fc[name].get("order", ("left", "right"))))
         ctx.ac.set_carton(carton, "majors_folded", y=cfg["line"]["nest_y"])
-        yield from sweep(ctx, jobs, tilt)
+        sweep_diag = yield from sweep(ctx, jobs, tilt)
+        if name == "majors":
+            seam = {}
+            for sd, (fl, along) in jobs.items():
+                last = sweep_diag["last"][sd]
+                err = float(np.linalg.norm(ctx.ac.tcp(sd).translation() - last["target"].translation()))
+                seam[sd] = dict(err_mm=round(err * 1e3, 1), adm_x_mm=round(last["x"] * 1e3, 1),
+                                 force_N=round(last["f"], 1))
+            seam_ok = all(v["err_mm"] <= 8.0 and v["adm_x_mm"] > -9.9 and v["force_N"] < 12.0 for v in seam.values())
+            ctx.log("major seam ready", seam=seam, seam_ok=seam_ok)
         ctx.log(f"{name} folded")
         if name == "minors":                              # clear the carton before the majors: rise, ready posture
             yield from home(ctx)
             yield from wait(ctx, 1.5)
             if ctx.hook:
                 ctx.hook("minors released")
+
+
+def step6_press_follow(ctx, carton):
+    """Hold the seam until the front photoeye confirms the rollers have fed the major flaps under the rails."""
+    ctx.step_name = "STEP6_PRESS_FOLLOW"
+    cfg, line = ctx.cfg, ctx.cfg["line"]
+    dims = carton_dims(cfg, carton)
+    quarter = dims["iy"] / 4
+    y_start = line["nest_y"]
+    z_press = line["z"] + dims["closed_top"] + 0.021
+    sides = ("left", "right")
+    start = {sd: ctx.ac.tcp(sd) for sd in sides}
+    y_offset = {"left": quarter, "right": -quarter}
+    force = {sd: Admittance(D=250.0, xmax=0.012) for sd in sides}
+    advance = Admittance(D=150.0, xmax=0.05)
+    push_lead = 0.06 if carton == "A" else 0.12
+
+    def pressing(sd, y, load):
+        fz = ctx.ac.env_force(sd)[2]
+        dz = force[sd].step(fz, load, ctx.dt)
+        return mink.SE3.from_rotation_and_translation(start[sd].rotation(), np.array([start[sd].translation()[0], y + y_offset[sd], z_press - dz]))
+
+    ctx.ac.set_carton(carton, "majors_folded", y=y_start)
+    for k in range(int(2.0 / ctx.dt)):
+        progress = min(1.0, k * ctx.dt / 1.2)
+        targets = {}
+        for sd in sides:
+            target = pressing(sd, y_start, 12.0)
+            p = (1 - progress) * start[sd].translation() + progress * target.translation()
+            targets[sd] = mink.SE3.from_rotation_and_translation(start[sd].rotation(), p)
+        ctx.ac.track(targets)
+        yield
+
+    ctx.ac.station.update(gate="down", nest_roller="on")
+    t0 = ctx.t
+    release_target_y = line["rail_y"][0] + (0.06 if carton == "A" else -0.06)
+    left_up = None
+    while not ctx.pkt.station["front_under_rails"]:
+        elapsed = ctx.t - t0
+        if elapsed > 7.0:
+            raise StationTimeout("carton front did not reach the hold-down rails")
+        active = sides if left_up is None else ("right",)
+        fy = sum(ctx.ac.env_force(sd)[1] for sd in active) / len(active)
+        dy = advance.step(-fy, 0.0, ctx.dt)
+        lead = push_lead * minjerk(elapsed / 2.0) if carton == "B" else push_lead
+        y = y_start + elapsed * line["speed"] + dy + lead
+        targets = {"right": pressing("right", y, 12.0)}
+        if left_up is None and y >= release_target_y:
+            ctx.ac.sync("left")
+            left_up = ctx.ac.tcp("left").translation()
+            left_lift_started = ctx.t
+            ctx.log("left seam released", follow_y=round(y, 3))
+        if left_up is None:
+            targets["left"] = pressing("left", y, 12.0)
+        else:
+            lift = min(0.12, (ctx.t - left_lift_started) * 0.15)
+            targets["left"] = mink.SE3.from_rotation_and_translation(start["left"].rotation(), left_up + [0, 0, lift])
+        ctx.ac.set_carton(carton, "majors_folded", y=y)
+        ctx.ac.track(targets)
+        yield
+
+    ctx.ac.sync("right")
+    ctx.log("right seam released", duration_s=round(ctx.t - t0, 2))
+    ctx.ac.set_carton(None)
+    safe = {"left": pose([0.05, 0.30, 0.40], DOWN, X),
+            "right": pose([0.05, -0.30, 0.40], DOWN, X)}
+    yield from movel(ctx, safe, T=2.0, flip_ok=False)
+    yield from home(ctx)
+    yield from wait_status(ctx, "sealed", timeout=15.0)
+    yield from wait_status(ctx, "carton_at_exit", timeout=10.0)
+    ctx.log("step6 complete", sealed=True, carton_at_exit=True)

@@ -101,6 +101,17 @@ def run_skills(names, w, ctx, c):
             ctx.hook = lambda label: print(f"  [{ctx.t:6.1f}] {label}: flaps deg", flaps_now(), flush=True)
             run(w, ctx, sk.fold_flaps(ctx, c))
             print("  flaps deg", {k.split("_")[-1]: round(float(np.degrees(w.data.qpos[f["qadr"]])), 1) for k, f in w.flaps.items() if f["carton"] == c})
+        if name == "step6":
+            run(w, ctx, sk.step6_press_follow(ctx, c))
+            flaps = {k.split("_")[-1]: round(float(np.degrees(w.data.qpos[f["qadr"]])), 1)
+                     for k, f in w.flaps.items() if f["carton"] == c}
+            y = float(w.data.body(f"carton{c}").xpos[1])
+            front = y + w.cfg["cartons"][c]["inner"][1] / 2 + w.cfg["cartons"]["board"]
+            closed = max(flaps.values()) < 10.0
+            complete = bool(w.taped and front >= w.cfg["line"]["exit_y"] and closed)
+            print("  step6", {"carton_y": round(y, 3), "carton_front_y": round(front, 3), "flaps_deg": flaps, "sealed": bool(w.taped),
+                                "closed": closed, "complete": complete,
+                                "peak g": round(w.item_force_peak / (w.ep["mass"] * 9.81), 1)})
         if name == "vgrasp":
             run(w, ctx, sk.grasp_vase(ctx))
             print("  GT vase", w.data.body("item").xpos.round(3), "pads", w.pinching(), "peak g", round(w.item_force_peak / (w.ep["mass"] * 9.81), 1))

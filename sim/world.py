@@ -302,7 +302,14 @@ class World:
 
     def status(self):
         """PLC status the cell reports to the controller (no object poses)."""
-        return dict(infeed_stopped=not self.belts["infeed"], carton=self.active,
+        front = None
+        if self.active:
+            dim = carton_dims(self.cfg, self.active)
+            front = self.data.body(f"carton{self.active}").xpos[1] + dim["iy"] / 2 + dim["t"]
+        line = self.cfg["line"]
+        return dict(front_under_rails=front is not None and front >= line["rail_y"][0] + 0.19,
+                    carton_at_exit=front is not None and front >= line["exit_y"],
+                    infeed_stopped=not self.belts["infeed"], carton=self.active,
                     carton_at_prestation=self.carton_state == "pre", carton_at_station=self.carton_state == "station",
                     holders=self.holders, gate_up=self.gate_up, sealed=self.taped)
 

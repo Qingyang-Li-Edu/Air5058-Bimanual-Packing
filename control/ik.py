@@ -95,6 +95,10 @@ class DualArmIK:
             static = [g for g in range(model.ngeom) if model.geom_bodyid[g] == 0 and model.geom_contype[g] > 0
                       and model.geom(g).name not in ("floor",) and not model.geom(g).name.startswith("keepout")]
             touch = ("table", "bin_", "belt_infeed")          # surfaces the fingers work on or right next to
+            # an arm's proximal links against its own gripper (wrist links are adjacent to the gripper and excluded): a
+            # folded-back posture can press the gripper base into the upper arm (measured -1.6 mm, 377 N, VASE majors)
+            self._self_links = {s: [g for g in self._links[s] if model.body(model.geom_bodyid[g]).name.split("/")[-1]
+                                    in ("shoulder_link", "upper_arm_link", "forearm_link")] for s in SIDES}
             self._static_links = {s: [g for g in static if model.geom(g).name != f"ped_{s}"] for s in SIDES}
             self._static_grip = [g for g in static if not model.geom(g).name.startswith(touch)]
             self.set_carton(None)
@@ -109,7 +113,8 @@ class DualArmIK:
         m = self.model
         pairs = [(self._links["left"] + self._grip["left"], self._links["right"] + self._grip["right"])]
         for s in SIDES:
-            pairs += [(self._links[s], self._static_links[s]), (self._grip[s], self._static_grip)]
+            pairs += [(self._links[s], self._static_links[s]), (self._grip[s], self._static_grip),
+                      (self._self_links[s], self._grip[s])]
         if carton:
             names = [f"keepout{carton}_w{a}{k}" for a in "xy" for k in (-1, 1)]
             if state == "open":                              # flaps held open outward by the holders

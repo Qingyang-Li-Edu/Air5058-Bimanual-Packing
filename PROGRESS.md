@@ -698,6 +698,13 @@ Step 3 落箱成功 11/20 (55%)，Step 4 pad 11/20(均随 Step 3)，20/20 流程
 - `pytest tests -q`：19 passed，1 known failure，`test_perception.py::test_damaged_frames_do_not_pull_the_estimate[3]`，raw 最大误差 `13.209 mm`，未修改断言。日志：`out/v1/pytest_step6.log`。
 - 待办：继续做 Step 6 多种子统计和压盖随动鲁棒性验证，随后接入状态机的恢复路径。
 
+## 2026-12-01：F2 测试同步与无故障十种子安全基线
+- `tests/test_perception.py` 改为读取 `w.cfg["faults"]["f2"]` 的 `packet_px=8000`、`n_lost=[1,4]`。两个原始断言保持不变。`pytest tests -q` 实测 `20 passed`，日志：`out/v1/pytest_baseline.log`。
+- Step 6 峰值诊断。VASE seed 0 峰值 `6.232 g` 发生于 `t=163.480 s`，Step 6 开始后 `2.168 s`，主要接触为 `item_g3 ~ cartonB_minorg-1` 和 `item_g0 ~ cushion_bottomB_g7`。导轨后续夹爪接触峰值为 `rail1 ~ right/g_right_pad1` 的 `261.7 N`，线端接触峰值 `1.77 N`，发生时间分离。PLATE seed 1 滑边峰值 `6.373 g` 发生于 `t=74.876 s`，主要对为 `table ~ item_g0` 和 `belt_infeed ~ item_g0`。完整诊断日志：`out/v1/baseline_force_diagnosis.log`。
+- 对 B 箱 Step 6 试验了 2 s 前向偏置平滑，VASE seed 0 Step 6 峰值降至 `2.882 g`，导轨仍有夹爪接触。该试改未作为安全完成修改保留，当前代码恢复原线体几何和既有压盖参数。试验日志：`out/v1/baseline_force_ramp.log`。
+- 无故障十种子基线使用 PLATE `{1,6,9,11,14}` 与 VASE `{0,2,3,4,5}`，F1/F2 关闭。VASE `sealed=5/5`、`exit=5/5`，Step 6 峰值范围 `2.62–2.88 g`，大盖范围 `9.82–13.01°`，但均存在导轨接触。PLATE `sealed=2/5`、`exit=2/5`，滑边峰值范围 `5.90–11.15 g`，Step 5 大盖范围 `11.09–12.24°`。PLATE seed 6 在滑边 IK 失败，seed 14 滑边未收敛，seed 11 滑边峰值 `9.74 g`，其余失败发生在导轨进入或随动。完整日志：`out/v1/baseline_multiseed.log`。
+- 安全完成率为 PLATE `0/5`、VASE `0/5`。安全门要求物品完好、Step 5 接缝就位且大盖低于 15°、封箱与出口完成、无臂部导轨接触。状态机与故障模型集成暂缓，下一步先处理导轨接触、VASE B 箱进入卡滞和 PLATE 多种子滑边裕度。
+
 ## 2026-12-01：无故障十种子安全基线
 - 固定从种子 0 起按顺序选取各品类前 5 个。PLATE 为 1、6、9、11、14，VASE 为 0、2、3、4、5。F1/F2 关闭，仅 R1/R2。安全完成要求物品完好且就位、Step 5 大盖低于 15° 且接缝就位、封箱且前缘到出口、无机械臂与导轨或封箱机接触。
 - 原 VASE seed 0 的峰值为 `6.232 g`，仿真 `163.480 s`，滚筒启动后 `0.166 s`，箱中心 `y=0.0504 m`。10 ms 窗口内主要接触为 `item_g3 ~ cartonB_minorg-1`（9.486 N）和 `item_g0 ~ cushion_bottomB_g7`（8.602 N）。此时处于前向偏置 120 mm 阶跃后的起步随动。后续腕部与导轨发生接触。线端接触峰值约 1.77 N、在 `173.130 s`，与物品峰值时刻分离。
