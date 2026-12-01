@@ -18,8 +18,10 @@ def run_one(seed, f1=True, f2=True, recovery=True, ablate=None, f2_persistent=Fa
             f1_at=None, f1_force=None, out=None, video=True, max_sim=600.0, f2_blackout=None):
     w = World(seed=seed, f1=f1, f2=f2)
     if f2_persistent:
+        w.faults.link_window = None
         w.faults.blackouts.append((0.0, max_sim + 1.0))
     if f2_blackout is not None:
+        w.faults.link_window = None
         w.faults.blackouts.append(tuple(f2_blackout))
     if f1_at is not None:
         w.faults.f1_by_hold, w.faults.f1_at = False, f1_at
@@ -34,7 +36,7 @@ def run_one(seed, f1=True, f2=True, recovery=True, ablate=None, f2_persistent=Fa
     err, finished = None, False
     try:
         try:
-            finished = drive(w, ctx, run_task(ctx, recovery), monitor=supervision(),
+            finished = drive(w, ctx, run_task(ctx, recovery), monitor=supervision(recovery),
                              on_tick=rec.on_tick if rec else None, max_ticks=int(max_sim / ctx.dt))
             if not finished:
                 err = "simulation timeout"
@@ -43,13 +45,17 @@ def run_one(seed, f1=True, f2=True, recovery=True, ablate=None, f2_persistent=Fa
         score, details = gt.score(w)
         r = dict(seed=seed, kind=w.kind, locked_kind=ctx.kind, success=bool(finished and score),
                  state=ctx.state, error=err, sim_s=round(ctx.t, 3), score=details,
-                 recovery_attempts=sum(name == "recovery started" for _, name, _ in ctx.events),
-                 recoveries=sum(name == "recovery succeeded" for _, name, _ in ctx.events),
+                 recovery_attempts=sum(name in ("recovery started", "protective recovery started")
+                                       for _, name, _ in ctx.events),
+                 recoveries=sum(name in ("recovery succeeded", "protective stop reset") for _, name, _ in ctx.events),
+                 protective_stops=sum(name == "F1_protective_stop" for _, name, _ in w.faults.events),
+                 protective_resets=sum(name == "station_protective_reset" for _, name, _ in w.faults.events),
+                 grasp_recoveries=sum(name == "recovery succeeded" for _, name, _ in ctx.events),
                  waits=sum(name == "WAIT_SENSOR" for _, name, _ in ctx.events),
                  resumed=sum(name == "sensor ready" for _, name, _ in ctx.events),
                  f1=[dict(t=round(t, 3), **kw) for t, name, kw in w.faults.events if name == "F1_collision"],
                  f2={name: sum(n == name for _, n, _ in w.faults.events)
-                     for name in ("F2_drop", "F2_loss", "F2_blackout_start")},
+                     for name in ("F2_drop", "F2_loss", "F2_blackout_start", "F2_link_lost")},
                  faults=w.faults.events, events=ctx.events)
         if rec is not None:
             from viz.plots import make_all
@@ -75,6 +81,10 @@ def summarize(rows):
     return dict(trials=len(rows), success=sum(r["success"] for r in rows),
                 f1_triggered=sum(bool(r["f1"]) for r in rows),
                 f2_triggered=sum(any(r["f2"].values()) for r in rows),
+                link_outages=sum(r["f2"]["F2_link_lost"] for r in rows),
+                protective_stops=sum(r["protective_stops"] for r in rows),
+                protective_resets=sum(r["protective_resets"] for r in rows),
+                grasp_recoveries=sum(r["grasp_recoveries"] for r in rows),
                 recovery_attempts=attempts, recoveries=recoveries,
                 recovery_rate=recoveries / attempts if attempts else None,
                 waits=sum(r["waits"] for r in rows), resumed=sum(r["resumed"] for r in rows))

@@ -8,7 +8,7 @@ F1  collaborative-station collision: an operator refilling the EPE bins bumps on
     horizontal direction, 40-80 N for 0.1-0.3 s). Onset: mostly in the pinch phase (accumulated two-pad pinch time),
     otherwise anywhere in the run. Slipping, dropping and hitting the carton are consequences of the dynamics.
 F2  GigE Vision transport faults, Gilbert-Elliott chain per frame; BAD = whole frame lost | lost packets (black runs of
-    pixels inside the frame); scripted blackouts for the WAIT_SENSOR test
+    pixels inside the frame); a seeded link outage during an acquisition, plus scripted blackouts
 """
 import numpy as np
 
@@ -38,7 +38,7 @@ def sample_episode(cfg, rng):
 class FaultModel:
     """F1 + F2 state. `step_cam` is called per rendered frame, `f1_update` per control step."""
 
-    def __init__(self, rng, enable_f1, enable_f2, f1, f2):
+    def __init__(self, rng, enable_f1, enable_f2, f1, f2, link_rng=None):
         self.rng = rng
         self.enable_f1, self.enable_f2 = enable_f1, enable_f2
         self.events = []        # (t, name, params)
@@ -59,6 +59,20 @@ class FaultModel:
         self.persistent_bad = False    # failure-case experiment
         self.blackouts = []            # [(t0, t1)] camera completely down
         self._blackout_on = False
+        self.link_until = None
+        self.link_window = None
+        if enable_f2 and link_rng is not None and link_rng.random() < f2["link_outage_probability"]:
+            self.link_window = str(link_rng.choice(["classification", "resurvey"]))
+            self.link_duration = float(link_rng.uniform(*f2["link_outage_duration"]))
+
+    def acquire(self, t, window):
+        if window and window == self.link_window and self.link_until is None:
+            self.link_until = t + self.link_duration
+            self.log(t, "F2_link_lost", window=window, duration=self.link_duration)
+
+    def link_down(self, t):
+        return self.enable_f2 and (any(a <= t < b for a, b in self.blackouts)
+                                   or (self.link_until is not None and t < self.link_until))
 
     def log(self, t, name, **kw):
         self.events.append((float(t), name, kw))
@@ -92,7 +106,7 @@ class FaultModel:
     # ---- F2 ----
     def step_cam(self, t, n_pixels):
         """Advance the Gilbert-Elliott chain for one frame. Returns None or (mode, params)."""
-        out = self.enable_f2 and any(a <= t < b for a, b in self.blackouts)
+        out = self.link_down(t)
         if out != self._blackout_on:
             self._blackout_on = out
             self.log(t, "F2_blackout_start" if out else "F2_blackout_end")

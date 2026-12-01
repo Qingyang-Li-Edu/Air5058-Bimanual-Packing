@@ -29,6 +29,8 @@ class Ctx:
         self.vision_timeout = None      # development skills do not gate on fresh frames
         self.admittance = True
         self.held = {}                  # side -> pose of the held object in that gripper's TCP frame
+        self.plate_lift = None          # reversible waypoint before the plate pitch
+        self.verify_seat = False       # set when a protective stop interrupts a held load
         self.hook = None                # development hook: called with a label at selected moments (never feeds the controller)
 
     def update(self, pkt):
@@ -50,20 +52,27 @@ class Ctx:
         self.events.append((self.t, msg, kw))
         print(f"[{self.t:6.2f}] {self.step_name}: {msg} {kw if kw else ''}")
 
-    def wait_sensor(self, ready, phase):
+    def wait_sensor(self, ready, phase, window=None):
         """Only gate motions that consume a new visual measurement; tracking keeps its last command."""
         if self.vision_timeout is None:
             return
+        if window:
+            self.ac.station["vision_window"] = window
+            yield
         start = self.t
         previous = self.state
-        while not ready():
-            if self.t - start >= self.vision_timeout:
-                from control.motion import MotionFailed
-                raise MotionFailed(f"PAUSE_LIMIT: {phase} exceeded {self.vision_timeout:.0f} s")
-            if self.t - start >= CAM_TIMEOUT and self.state != "WAIT_SENSOR":
-                self.state = "WAIT_SENSOR"
-                self.log("WAIT_SENSOR", phase=phase)
-            yield
+        try:
+            while self.pkt.station.get("camera_link_down") or not ready():
+                if self.t - start >= self.vision_timeout:
+                    from control.motion import MotionFailed
+                    raise MotionFailed(f"PAUSE_LIMIT: {phase} exceeded {self.vision_timeout:.0f} s")
+                if self.t - start >= CAM_TIMEOUT and self.state != "WAIT_SENSOR":
+                    self.state = "WAIT_SENSOR"
+                    self.log("WAIT_SENSOR", phase=phase)
+                yield
+        finally:
+            if window:
+                self.ac.station["vision_window"] = None
         if self.state == "WAIT_SENSOR":
             self.state = previous
             self.log("sensor ready", phase=phase)

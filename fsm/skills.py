@@ -166,6 +166,7 @@ SLIDE_PINCH_CLEARANCE = 0.008
 SLIDE_EDGE_TOL = 0.006
 SLIDE_YAW_MARGIN_DEG = 0.5
 PINCH_EDGE_INSET = 0.010
+PLATE_LIFT_Z = 0.15
 OVERHANG = 0.055          # plate edge overhang past the bench edge after the slide
 SLIP_GAIN = 0.35          # plate displacement / fingertip displacement while dragging
 SLIP_GAIN_BENCH = 0.16    # the plate moves less per fingertip displacement on the fixed bench
@@ -205,7 +206,7 @@ def slide_to_edge(ctx, max_rounds=5):
     yaw_limit = np.radians(cfg["infeed"]["yaw_deg"] + SLIDE_YAW_MARGIN_DEG)
     for rnd in range(max_rounds + 1):
         yield from wait(ctx, 1.0)                           # vision is live again (hands are at home / away)
-        yield from ctx.wait_sensor(lambda: est.initialised and ctx.t - est.last_fix_t <= 0.5, "slide resurvey")
+        yield from ctx.wait_sensor(lambda: est.initialised and ctx.t - est.last_fix_t <= 0.5, "slide resurvey", "resurvey")
         x, y, yaw = est.pose
         e_over, _ = _slide_edge_error(cfg, x, yaw)
         ctx.log("slide round", n=rnd, x=round(float(x), 3), y=round(float(y), 3), yaw_deg=round(float(np.degrees(yaw)), 1), e_over=round(float(e_over), 3))
@@ -322,7 +323,11 @@ def pinch_plate(ctx):
     ctx.step_name = "STEP2_PINCH"
     cfg, est = ctx.cfg, ctx.est
     P = cfg["items"]["PLATE"]["size"]
-    ctx.ac.set_carton("A", "open", y=cfg["line"]["pre_y"])
+    if ctx.pkt.station.get("carton_advancing"):
+        yield from wait_status(ctx, "carton_at_station")
+    line = cfg["line"]
+    y_box = line["nest_y"] if ctx.pkt.station.get("carton_at_station") else line["pre_y"]
+    ctx.ac.set_carton("A", "open", y=y_box)
     for s in SIDES:
         ctx.ac.grip_open(s)
     yield from wait(ctx, 0.8)
@@ -351,7 +356,7 @@ def pinch_plate(ctx):
     T_plate = mink.SE3.from_rotation_and_translation(mink.SO3.from_z_radians(yaw), np.array([x, y, P[2] / 2]))
     ctx.held = {s: ctx.ac.tcp(s).inverse() @ T_plate for s in SIDES}        # plate frame in each TCP frame
     ctx.log("pinched", gap_mm={s: round(ctx.ac.gap(s) * 1e3, 1) for s in SIDES})
-    lift = {s: mink.SE3.from_rotation_and_translation(T.rotation(), T.translation() + [0, 0, 0.15])
+    lift = {s: mink.SE3.from_rotation_and_translation(T.rotation(), T.translation() + [0, 0, PLATE_LIFT_Z])
             for s, T in pinch_at(0.0).items()}
     yield from movel(ctx, lift, vmax=0.08, flip_ok=False)
     yield from wait(ctx, 0.6)
@@ -365,8 +370,10 @@ def hang_plate(ctx):
     rising (one continuous Cartesian path, SLERP + straight line, shared time base: the plate is rigid between the two
     hands, so no joint-space switching while holding): it ends up hanging vertically below the grippers."""
     ctx.step_name = "STEP2_HANG"
-    ctx.ac.station["carton_advance"] = "go"
+    if ctx.pkt.station.get("carton_at_prestation"):
+        ctx.ac.station["carton_advance"] = "go"
     lift = {s: ctx.ac.tcp(s) for s in SIDES}
+    ctx.plate_lift = lift
     Ry = mink.SO3.from_y_radians(np.radians(90.0))
     hang = {s: mink.SE3.from_rotation_and_translation(Ry @ T.rotation(), T.translation() + [-0.01, 0, 0.15])
             for s, T in lift.items()}

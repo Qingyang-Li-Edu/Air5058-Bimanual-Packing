@@ -47,11 +47,17 @@ class World:
         self.data = mujoco.MjData(m)
         self.dt = m.opt.timestep
         fc = cfg["faults"]
-        self.faults = FaultModel(np.random.default_rng(seed + 1000), f1, f2, fc["f1"], fc["f2"])
+        self.faults = FaultModel(np.random.default_rng(seed + 1000), f1, f2, fc["f1"], fc["f2"],
+                                 link_rng=np.random.default_rng(seed + 2000))
         self.aid = {}
         for s in SIDES:
             self.aid[s] = [m.actuator(f"{s}/{j[:-6]}").id for j in ARM_J]
             self.aid[s + "_g"] = m.actuator(f"{s}/g_fingers_actuator").id
+        self.arm_qadr = {s: [m.joint(f"{s}/{j}").qposadr[0] for j in ARM_J] for s in SIDES}
+        self.arm_dofs = {s: [m.joint(f"{s}/{j}").dofadr[0] for j in ARM_J] for s in SIDES}
+        self.arm_gain = m.actuator_gainprm.copy()
+        self.arm_bias = m.actuator_biasprm.copy()
+        self.stop_q = None
         self.forearm_bid = {s: m.body(f"{s}/forearm_link").id for s in SIDES}
         self.item_bid = m.body("item").id
         self.item_gids = {g for g in range(m.ngeom) if m.geom_bodyid[g] == self.item_bid}
@@ -189,6 +195,8 @@ class World:
             return np.zeros(3)
         if name == "infeed":
             return np.array([-self.cfg["infeed"]["speed"], 0.0, 0.0])
+        if self.carton_state == "returning" and name in ("feed", "nest"):
+            return np.array([0.0, -self.cfg["line"]["speed"], 0.0])
         return np.array([0.0, self.cfg["line"]["speed"], 0.0])
 
     def _belt_traction(self):
@@ -297,7 +305,17 @@ class World:
         if self.station.get(key) == value:
             return
         d, L = self.data, self.cfg["line"]
-        if key == "feed_carton":
+        if key == "protective_reset":
+            if not value or not self._reset_ready():
+                return
+            side = self.faults.f1_side
+            ids = self.aid[side]
+            self.model.actuator_gainprm[ids] = self.arm_gain[ids]
+            self.model.actuator_biasprm[ids] = self.arm_bias[ids]
+            self.stop_q = None
+        elif key == "vision_window":
+            self.faults.acquire(d.time, value)
+        elif key == "feed_carton":
             if self.active is not None:
                 raise ValueError("a carton is already on the line")
             self.active = value
@@ -317,6 +335,13 @@ class World:
             self._lower("pre_gate")
             self.belts["feed"] = self.belts["nest"] = True
             self.carton_state = "advancing"
+            self.station.pop("carton_return", None)
+        elif key == "carton_return":
+            if self.carton_state != "station" or not self.holders or not self.gate_up:
+                raise ValueError("only a held-open carton stopped at the packing station may return")
+            self.belts["feed"] = self.belts["nest"] = True
+            self.carton_state = "returning"
+            self.station.pop("carton_advance", None)
         elif key == "holders" and value == "retracted":
             self.holders = False
             self.holder_release_t = d.time
@@ -343,6 +368,10 @@ class World:
         y = d.body(f"carton{c}").xpos[1]
         dim = carton_dims(self.cfg, c)
         front = y + dim["iy"] / 2 + dim["t"]
+        if self.carton_state == "returning" and y <= L["pre_y"] + L["guide"]["gap"]:
+            self.belts["feed"] = self.belts["nest"] = False
+            self.carton_state = "pre"
+            self.faults.log(d.time, "carton_returned_to_prestation", carton=c)
         stop = {"feeding": ("pre_gate", "carton_at_prestation", "pre"),
                 "advancing": ("gate", "carton_at_station", "station")}.get(self.carton_state)
         if stop:
@@ -367,12 +396,21 @@ class World:
             dim = carton_dims(self.cfg, self.active)
             front = self.data.body(f"carton{self.active}").xpos[1] + dim["iy"] / 2 + dim["t"]
         line = self.cfg["line"]
-        return dict(front_under_rails=front is not None and front >= line["rail_y"][0] + line["rail_handoff_depth"],
+        return dict(protective_stop=self.faults.f1_side if self.stop_q is not None else None,
+                    protective_reset_ready=self._reset_ready(), carton_advancing=self.carton_state == "advancing",
+                    camera_link_down=self.faults.link_down(self.data.time),
+                    front_under_rails=front is not None and front >= line["rail_y"][0] + line["rail_handoff_depth"],
                     carton_at_exit=front is not None and front >= line["exit_y"],
                     infeed_stopped=not self.belts["infeed"], carton=self.active,
                     carton_at_prestation=self.carton_state == "pre", carton_at_station=self.carton_state == "station",
                     holders=self.holders, holders_clear=self._holders_clear(),
                     gate_up=self.gate_up, sealed=self.taped)
+
+    def _reset_ready(self):
+        f1 = self.cfg["faults"]["f1"]
+        return bool(self.stop_q is not None and self.faults.f1_state == "done"
+                    and self.data.time - self.faults.f1_t0 >= f1["stop_hold_s"]
+                    and all(np.max(np.abs(self.data.qvel[self.arm_dofs[s]])) < f1["reset_speed_rad_s"] for s in SIDES))
 
     # ------------------------------------------------------------------ faults
     def pad_forces(self):
@@ -412,20 +450,27 @@ class World:
         d = self.data
         if cmd is not None:
             self.cmd = cmd
+        for req in (self.cmd.get("station") or {}).items():
+            self._station(*req)
         for s in SIDES:
-            d.ctrl[self.aid[s]] = self.cmd["q"][s]
+            d.ctrl[self.aid[s]] = self.stop_q[s] if self.stop_q is not None else self.cmd["q"][s]
             d.ctrl[self.aid[s + "_g"]] = self.cmd["grip"][s]
             f = (self.cmd.get("grip_force") or {}).get(s)
             if f is not None:                # driver current limit of the gripper (tendon force range)
                 self.model.actuator_forcerange[self.aid[s + "_g"]] = [-f, f]
-        for req in (self.cmd.get("station") or {}).items():
-            self._station(*req)
         self._tick_force = 0.0
         for _ in range(n):
             self._substep()
         self.item_force = self._tick_force
         self._cell_logic()
-        self.faults.f1_update(d.time, n * self.dt, self.pinching())
+        if self.faults.f1_update(d.time, n * self.dt, self.pinching()) == "start":
+            self.stop_q = {side: d.qpos[self.arm_qadr[side]].copy() for side in SIDES}
+            side = self.faults.f1_side
+            ids = self.aid[side]
+            stiffness = self.cfg["faults"]["f1"]["stop_stiffness"]
+            self.model.actuator_gainprm[ids, 0] = stiffness * self.arm_gain[ids, 0]
+            self.model.actuator_biasprm[ids, 1] = stiffness * self.arm_bias[ids, 1]
+            self.faults.log(d.time, "F1_protective_stop", side=side, stiffness=stiffness)
         self.faults.armed_cam = not self._item_in_carton()
         return self.sensors()
 
@@ -469,7 +514,7 @@ class World:
 
     # ---- checkpointing (development scripts): MuJoCo state plus the environment's own state ----
     _PY_STATE = ("belts", "active", "carton_state", "holders", "holder_release_t", "gate_up", "taped", "sealer_done", "station", "flaps",
-                 "faults", "item_force", "item_force_peak", "item_force_peak_t", "_fwin", "_next_cam", "_tick_force")
+                 "faults", "item_force", "item_force_peak", "item_force_peak_t", "_fwin", "_next_cam", "_tick_force", "stop_q")
 
     def get_state(self):
         st = np.zeros(mujoco.mj_stateSize(self.model, mujoco.mjtState.mjSTATE_INTEGRATION))
@@ -483,6 +528,13 @@ class World:
         for k, v in copy.deepcopy(snap["py"]).items():
             setattr(self, k, v)
         self.model.actuator_forcerange[:] = snap["forcerange"]
+        self.model.actuator_gainprm[:] = self.arm_gain
+        self.model.actuator_biasprm[:] = self.arm_bias
+        if self.stop_q is not None:
+            ids = self.aid[self.faults.f1_side]
+            stiffness = self.cfg["faults"]["f1"]["stop_stiffness"]
+            self.model.actuator_gainprm[ids, 0] *= stiffness
+            self.model.actuator_biasprm[ids, 1] *= stiffness
         mujoco.mj_forward(self.model, self.data)
 
     def close(self):

@@ -113,12 +113,17 @@ faults:
     p_hold: 0.8           # share of onsets scheduled in the pinch phase (accumulated two-pad pinch time) ...
     hold_window: [1.0, 15.0]   # ... uniform over this many pinched seconds; the rest ...
     abs_window: [2.0, 120.0]   # ... uniform over the run time, whatever the arms are doing
+    stop_hold_s: 0.4
+    stop_stiffness: 0.60
+    reset_speed_rad_s: 0.12
   f2:                     # GigE Vision transport faults (Gilbert-Elliott chain per frame)
     p_gb: 0.12
     p_bg: 0.45
     p_drop: 0.4           # BAD frame is lost entirely; otherwise packets are lost inside it
     packet_px: 8000       # 8 kB jumbo packet of a mono camera = 8000 pixels = 12.5 image rows; a lost packet is a black run
     n_lost: [1, 4]
+    link_outage_probability: 0.75
+    link_outage_duration: [1.5, 3.5]
 
 taught:                   # taught points of the cell program (joint seeds found offline by experiments/teach_plate.py)
   plate_pinch:            # both arms: edge pinch of the overhanging plate, approach yaw psi = 20 deg (fan in); the same branch

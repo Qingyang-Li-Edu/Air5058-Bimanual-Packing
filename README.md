@@ -21,16 +21,21 @@ On macOS, use `mjpython` for the optional interactive viewer. For headless Linux
 ```bash
 python -u main.py --seed 0 --f1 --f2 --out out/v1/demo 2>&1 | tee out/v1/demo.log
 python -u main.py --seed 0 --f1 --f2-blackout 0 5 --out out/v1/demo_recovery 2>&1 | tee out/v1/demo_recovery.log
-python -u -m experiments.run_batch --start 0 --n 10 --f1 --f2 --compare --out out/v1/stage2_final 2>&1 | tee out/v1/stage2_final.log
+python -u -m experiments.run_batch --compare --start 0 --n 10 --out out/v1/stage2_final 2>&1 | tee out/v1/stage2_protective_final.log
+python -u main.py --seed 1 --f1-at 134 --out out/v1/plate_return_before_setdown 2>&1 | tee out/v1/plate_return_before_setdown.log
 python -u main.py --seed 0 --f2-persistent --out out/v1/failure_f2 2>&1 | tee out/v1/failure_f2.log
-python -u main.py --seed 0 --f1-at 44 --f1-force 300 --out out/v1/f1_recovery_table_300N 2>&1 | tee out/v1/f1_recovery_table_300N.log
-python -u main.py --seed 0 --f1-at 44 --f1-force 450 --out out/v1/f1_recovery_table_450N 2>&1 | tee out/v1/f1_recovery_table_450N.log
 python -u -m experiments.probe_v2_reach 2>&1 | tee out/v1/probe_physical_holders.log
-python -u -m pytest tests -q 2>&1 | tee out/v1/pytest_stage2_release.log
+python -u -m pytest tests -q 2>&1 | tee out/v1/pytest_protective_final_code.log
 ```
 
 The demo writes `run.mp4`, `run.npz`, `run_events.json`, `result.json`, individual keyframes and three figures under `--out`. Use `--no-video` to skip the MP4 while keeping figures and screenshots. Batch starts from ten consecutive seeds. `--compare` reuses those seeds for full, no recovery, no perception filtering and no admittance variants, with a JSON result per mode and a comparison plot. `--no-f1 --no-f2` turns off runtime disturbances for a task-FSM baseline.
 
-The fixed infeed stop and the stoppable carton rollers are part of the simulated PLC. The mechanism opens access by holding the flaps with contact rollers on a line-mounted carriage. The rollers withdraw before the fold starts. Fault F1 applies a physical push to a forearm. Fault F2 drops entire camera frames or removes pixel packets. Scoring uses simulation truth outside the controller and requires the carton to reach the exit with the item intact and seated.
+The simulated PLC controls the infeed stop, carton rollers and retractable flap holders. F1 applies a 40–80 N forearm impact and latches both arm commands at the measured stop pose. The affected arm holds at 60% position stiffness with damping preserved. The simulated PLC accepts reset after at least 0.4 s, once the external push ends and joint speeds settle. The controller synchronizes setpoints and verifies seating after an interrupted grasp. This is a MuJoCo protective-stop model with simulation-specific gains and timing.
+
+When a stop interrupts PLATE pitching, both arms return to the horizontal lift waypoint. The PLC reverses the open carton to the pre-station before the arms lower the plate onto the bench. The controller uses the pre-station keep-out for the regrasp, then advances the carton a second time.
+
+F2 retains the calibrated GigE packet-loss process. A separate seeded draw can schedule one 1.5–3.5 s link interruption during product classification or a slide resurvey. A resumed acquisition requires a fresh estimate. `--no-recovery` aborts after a protective stop or a 1 s camera acquisition timeout. The archived 450 N run and persistent blackout are case studies outside the paired trials. Scoring uses simulation truth outside the controller and requires the carton to reach the exit with the item intact and seated.
+
+The stopped-belt calibration measured the same 2.16 mm median PLATE position error with and without filtering. During the packet-loss sequence, the maximum instantaneous error was 7.7 mm with filtering and 74.2 mm with raw frames. The rates above 10 mm were 0% and 4.2%, respectively. These are time-series results from the stopped belt. [Calibration log](out/v1/calibrate_f2.txt)
 
 See [requirements.md](requirements.md) for course criteria and [PROGRESS.md](PROGRESS.md) for measured results. Controller code lives in `perception/`, `control/` and `fsm/`. Simulation lives in `sim/`, evaluation in `eval/` and recording in `viz/`.
