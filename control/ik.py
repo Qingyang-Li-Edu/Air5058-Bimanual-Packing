@@ -3,8 +3,6 @@ import mink
 import mujoco
 import numpy as np
 
-from sim.scene_builder import holder_positions, load_cfg
-
 ARM_JOINTS = ["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint",
               "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"]
 SIDES = ("left", "right")
@@ -12,11 +10,19 @@ SIDES = ("left", "right")
 
 def pose(pos, approach, closing):
     """SE3 for a TCP: z = approach, y = finger-closing axis (gripper convention)."""
-    z = np.asarray(approach, float); z /= np.linalg.norm(z)
-    y = np.asarray(closing, float); y = y - z * (y @ z); y /= np.linalg.norm(y)
+    z = np.asarray(approach, float)
+    z /= np.linalg.norm(z)
+    y = np.asarray(closing, float)
+    y = y - z * (y @ z)
+    y /= np.linalg.norm(y)
     x = np.cross(y, z)
     return mink.SE3.from_rotation_and_translation(mink.SO3.from_matrix(np.column_stack([x, y, z])),
                                                   np.asarray(pos, float))
+
+
+def raised(T, dz):
+    """T moved by dz along world z (negative: lowered), orientation kept."""
+    return mink.SE3.from_rotation_and_translation(T.rotation(), T.translation() + [0, 0, dz])
 
 
 def _geoms_of(model, body_ids):
@@ -30,14 +36,24 @@ def _subtree(model, root):
         p = b
         while p != 0:
             if p == root:
-                ids.add(b); break
+                ids.add(b)
+                break
             p = model.body_parentid[p]
     return ids
 
 
+# 2F-85 linkage, measured: pad gap (m) = 2 * (GAP_OPEN_HALF - GAP_PER_RAD * driver) - PAD_THICKNESS
+GAP_OPEN_HALF, GAP_PER_RAD, PAD_THICKNESS = 0.0467, 0.053, 0.008
+
+
+def gap_from_driver(g):
+    """Pad-to-pad distance (m) from the gripper driver encoder (0 open .. 0.8 closed)."""
+    return 2 * (GAP_OPEN_HALF - GAP_PER_RAD * g) - PAD_THICKNESS
+
+
 def driver_for_gap(gap):
-    """2F-85 driver joint angle at which the pads are `gap` (m) apart (inverse of the linkage's measured map)."""
-    return float(np.clip((0.0467 - (gap + 0.008) / 2) / 0.053, 0.0, 0.8))
+    """2F-85 driver joint angle at which the pads are `gap` (m) apart (inverse of gap_from_driver)."""
+    return float(np.clip((GAP_OPEN_HALF - (gap + PAD_THICKNESS) / 2) / GAP_PER_RAD, 0.0, 0.8))
 
 
 def _gripper_table(model, n=12):
@@ -57,9 +73,8 @@ def _gripper_table(model, n=12):
 
 
 class DualArmIK:
-    def __init__(self, model, dt=0.02, collisions=True, station_cfg=None):
+    def __init__(self, model, dt=0.02, collisions=True):
         self.model = model
-        self.station_cfg = station_cfg or load_cfg()
         self.dt = dt
         # sensible joint windows (a cell would configure these in the controller; avoids flipped postures)
         win = {"shoulder_pan_joint": (-3.0, 3.0), "shoulder_lift_joint": (-3.3, -0.1), "elbow_joint": (0.1, 3.1),
@@ -68,7 +83,7 @@ class DualArmIK:
             for j, (lo, hi) in win.items():
                 model.jnt_range[model.joint(f"{sd}/{j}").id] = [lo, hi]
         self.cfg = mink.Configuration(model)
-        self._kin = mujoco.MjData(model)             # scratch state for clearance / tool-model queries
+        self._kin = mujoco.MjData(model)             # scratch state for clearance queries
         self._grip_table = _gripper_table(model)
         self.jnames = {s: [f"{s}/{j}" for j in ARM_JOINTS] for s in SIDES}
         self.qadr = {s: [model.joint(j).qposadr[0] for j in self.jnames[s]] for s in SIDES}
@@ -80,13 +95,7 @@ class DualArmIK:
                                         lm_damping=1e-3) for s in SIDES}
         self.posture = mink.PostureTask(model, cost=1e-3)
         # freeze gripper dofs (4-bar linkage is not kinematically solved here)
-        vmax = {}
-        for j in range(model.njnt):
-            n = model.joint(j).name
-            if "/g_" in n:
-                vmax[n] = 0.0
-            else:
-                vmax[n] = np.pi
+        vmax = {model.joint(j).name: 0.0 if "/g_" in model.joint(j).name else np.pi for j in range(model.njnt)}
         self.limits = [mink.ConfigurationLimit(model), mink.VelocityLimit(model, vmax)]
         self.collisions = collisions
         self.base_limits = list(self.limits)
@@ -98,39 +107,36 @@ class DualArmIK:
             static = [g for g in range(model.ngeom) if model.geom_bodyid[g] == 0 and model.geom_contype[g] > 0
                       and model.geom(g).name not in ("floor",) and not model.geom(g).name.startswith("keepout")]
             touch = ("table", "bin_", "belt_infeed")          # surfaces the fingers work on or right next to
-            # an arm's proximal links against its own gripper (wrist links are adjacent to the gripper and excluded): a
-            # folded-back posture can press the gripper base into the upper arm (measured -1.6 mm, 377 N, VASE majors)
-            self._self_links = {s: [g for g in self._links[s] if model.body(model.geom_bodyid[g]).name.split("/")[-1]
-                                    in ("shoulder_link", "upper_arm_link", "forearm_link")] for s in SIDES}
+            # self-collision of each arm, non-adjacent links only: a folded-back posture can press the gripper base into
+            # the upper arm (measured -1.6 mm, 377 N, VASE majors) or the wrist into the shoulder/upper arm (348-366 N,
+            # PLATE majors detour); the forearm is adjacent to wrist 1, so it is checked against the gripper only
+            def link(s, names):
+                return [g for g in self._links[s] if model.body(model.geom_bodyid[g]).name.split("/")[-1] in names]
+            self._self_pairs = {s: [(link(s, ("shoulder_link", "upper_arm_link")),
+                                     link(s, ("wrist_1_link", "wrist_2_link", "wrist_3_link")) + self._grip[s]),
+                                    (link(s, ("forearm_link",)), self._grip[s])] for s in SIDES}
             self._static_links = {s: [g for g in static if model.geom(g).name != f"ped_{s}"] for s in SIDES}
             self._static_grip = [g for g in static if not model.geom(g).name.startswith(touch)]
             self.set_carton(None)
 
-    def set_carton(self, carton, state="open", gripper_inside=False, y=None):
+    def set_carton(self, carton, state="open", gripper_inside=False):
         """Collision limits: arm-arm, arm links vs the static cell, grippers vs the static cell except the surfaces
         they work on, and the keep-out volumes of carton `carton` ('A' | 'B' | None) standing at the packing station
-        in `state` ('open' | 'flaps_standing' | 'majors_standing' | 'majors_folded'). The walls keep every arm geom out; the open flaps
+        in `state` ('open' | 'majors_standing' | 'majors_folded'). The walls keep every arm geom out; the open flaps
         keep the links out, and the gripper too unless gripper_inside (folding: the fingers push the flaps)."""
         if not self.collisions:
             return
         m = self.model
-        line = self.station_cfg["line"]
-        holder_y = (line["nest_y"] if y is None else y) if carton and state == "open" else line["nest_y"]
-        for name, pos in holder_positions(self.station_cfg, carton or "B", holder_y,
-                                          retracted=not carton or state != "open").items():
-            m.geom_pos[m.geom(name).id] = pos
         pairs = [(self._links["left"] + self._grip["left"], self._links["right"] + self._grip["right"])]
         for s in SIDES:
             pairs += [(self._links[s], self._static_links[s]), (self._grip[s], self._static_grip),
-                      (self._self_links[s], self._grip[s])]
+                      *self._self_pairs[s]]
         if carton:
             names = [f"keepout{carton}_w{a}{k}" for a in "xy" for k in (-1, 1)]
-            if state == "open":                              # flaps held open outward by the holders
+            if state == "open":                              # all four flaps resting open (pre-broken)
                 names += [f"keepout{carton}_maj{k}" for k in (-1, 1)] + [f"keepout{carton}_min{k}" for k in (-1, 1)]
-            elif state == "flaps_standing":                  # holders retracted: all four flaps vertical
-                names += [f"keepout{carton}_maj90{k}" for k in (-1, 1)] + [f"keepout{carton}_min90{k}" for k in (-1, 1)]
-            elif state == "majors_standing":                 # minors folded flat, majors still vertical
-                names += [f"keepout{carton}_maj90{k}" for k in (-1, 1)]
+            elif state == "majors_standing":                 # minors folded flat, majors still open
+                names += [f"keepout{carton}_maj{k}" for k in (-1, 1)]
             walls, flaps = [m.geom(n).id for n in names[:4]], [m.geom(n).id for n in names[4:]]
             for s in SIDES:
                 pairs.append((self._links[s] + self._grip[s], walls))
@@ -189,28 +195,25 @@ class DualArmIK:
     def arm_q(self, side):
         return np.array([self.cfg.q[a] for a in self.qadr[side]])
 
-    def margin_deg(self):
-        """min distance to joint limits among all arm joints (deg)"""
-        m = 1e9
-        for s in SIDES:
-            for j in self.jnames[s]:
-                jid = self.model.joint(j).id
-                lo, hi = self.model.jnt_range[jid]
-                q = self.cfg.q[self.model.jnt_qposadr[jid]]
-                m = min(m, q - lo, hi - q)
-        return np.degrees(m)
-
     # ---- kinematic queries on the robot-only model ----
     def _pose_kin(self, q):
         self._kin.qpos[:] = q
         mujoco.mj_kinematics(self.model, self._kin)
 
-    def min_distance(self, q=None, moving=None, owner=None, pairs=None):
+    def robot_clearance(self, q):
+        """Smallest distance (m) between the two arms and within each arm (non-adjacent links) at joint vector q."""
+        self._pose_kin(q)
+        ft = np.zeros(6)
+        pairs = self.pairs[:1] + [p for s in SIDES for p in self._self_pairs[s]]
+        return min(mujoco.mj_geomDistance(self.model, self._kin, a, b, 0.05, ft) for ga, gb in pairs
+                   for a in ga for b in gb)
+
+    def min_distance(self, q=None, moving=None, owner=None):
         """Smallest distance (m) over the collision-limit pairs at joint vector q (default: the current one). With
         `moving` (arm sides) and `owner` (geom -> side) only pairs with a geom of a moving arm are counted."""
         self._pose_kin(self.cfg.q if q is None else q)
         ft, best = np.zeros(6), np.inf
-        for ga, gb in (pairs or self.pairs):
+        for ga, gb in self.pairs:
             for a in ga:
                 oa = owner(a) if owner else None
                 for b in gb:
@@ -219,13 +222,7 @@ class DualArmIK:
                     best = min(best, mujoco.mj_geomDistance(self.model, self._kin, a, b, 0.05, ft))
         return best
 
-    def tool_model(self, side="left"):
-        """Mass (kg) and centre of mass (flange frame) of the gripper."""
-        m, d = self.model, self._kin
-        self._pose_kin(self.cfg.q)
-        ids = [b for b in range(m.nbody) if m.body(b).name.startswith(f"{side}/g_")]
-        mass = sum(m.body_mass[b] for b in ids)
-        mujoco.mj_comPos(m, d)
-        com = sum(m.body_mass[b] * d.xipos[b] for b in ids) / mass
-        ft = m.site(f"{side}/ft").id
-        return mass, d.site_xmat[ft].reshape(3, 3).T @ (com - d.site_xpos[ft])
+    def tool_mass(self, side="left"):
+        """Mass (kg) of the gripper beyond the wrist F/T."""
+        m = self.model
+        return sum(m.body_mass[b] for b in range(m.nbody) if m.body(b).name.startswith(f"{side}/g_"))

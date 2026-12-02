@@ -19,9 +19,6 @@ class Segment:
         s = minjerk(t / self.T)
         return self.T0 @ mink.SE3.exp(self.delta * s)
 
-    def done(self, t):
-        return t >= self.T
-
 
 def duration_for(T0, T1, vmax=0.25, wmax=0.8, tmin=0.4):
     d = (T0.inverse() @ T1)

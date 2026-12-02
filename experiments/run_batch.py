@@ -1,4 +1,4 @@
-"""Seeded v1.0 trials and paired ablations."""
+"""Seeded v1.5 trials and paired ablations."""
 import argparse
 import contextlib
 import io
@@ -17,6 +17,10 @@ from sim.world import World
 def run_one(seed, f1=True, f2=True, recovery=True, ablate=None, f2_persistent=False,
             f1_at=None, f1_force=None, out=None, video=True, max_sim=600.0, f2_blackout=None):
     w = World(seed=seed, f1=f1, f2=f2)
+    if f2_persistent or f2_blackout is not None:      # scripted case studies force the fault on
+        w.faults.enable_f2 = True
+    if f1_at is not None or f1_force is not None:
+        w.faults.enable_f1 = True
     if f2_persistent:
         w.faults.link_window = None
         w.faults.blackouts.append((0.0, max_sim + 1.0))
@@ -103,7 +107,7 @@ def main():
     parser.add_argument("--f2-persistent", action="store_true")
     parser.add_argument("--compare", action="store_true", help="Run the same seeds in all four modes")
     parser.add_argument("--video", action="store_true", help="Also render a HUD video for every trial")
-    parser.add_argument("--out", type=Path, default=Path("out/v1/batch"))
+    parser.add_argument("--out", type=Path, default=Path("out/v1.5/batch"))
     args = parser.parse_args()
     seeds = range(args.start, args.start + args.n)
     modes = [(True, None), (False, None), (True, "nofilter"), (True, "noadm")] if args.compare else [

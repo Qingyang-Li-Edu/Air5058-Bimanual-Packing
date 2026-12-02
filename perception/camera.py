@@ -13,9 +13,6 @@ class CamModel:
         self.K = np.array([[f, 0, w / 2], [0, f, h / 2], [0, 0, 1.0]])
         self.w, self.h = w, h
 
-    def to_world(self, R_cm, t_cm):
-        return self.R_wc @ R_cm, self.R_wc @ t_cm + self.t_wc
-
     def project(self, pts_w):
         pc = (np.asarray(pts_w) - self.t_wc) @ self.R_wc
         uv = (self.K @ pc.T).T

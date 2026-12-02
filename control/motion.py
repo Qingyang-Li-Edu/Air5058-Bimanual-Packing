@@ -3,7 +3,9 @@ the caller (FSM / skills) drives them with `yield from`. They read the latest pa
 import mink
 import numpy as np
 
+from control.ik import raised
 from control.trajectory import Segment, duration_for, minjerk
+from sim.scene_builder import HOME_Q
 
 
 class MotionFailed(Exception):
@@ -11,17 +13,34 @@ class MotionFailed(Exception):
 
 
 def movej(ctx, qgoal, T=2.0):
-    """Joint-space min-jerk move of the sides in qgoal."""
-    q0 = {s: ctx.ac.pkt.q[s].copy() for s in qgoal}
+    """Joint-space min-jerk move of the sides in qgoal: {side: q6}, or {side: [q6, ...]} for a piecewise-linear path
+    through checked waypoints on one min-jerk time base."""
+    pts = {s: [ctx.ac.pkt.q[s].copy()] + [np.asarray(q) for q in (g if np.ndim(g) == 2 else [g])]
+           for s, g in qgoal.items()}
     n = max(1, int(T / ctx.dt))
     for k in range(1, n + 1):
-        a = minjerk(k / n)
-        for s in qgoal:
-            ctx.ac.q_cmd[s] = q0[s] + (np.asarray(qgoal[s]) - q0[s]) * a
+        for s, p in pts.items():
+            u = minjerk(k / n) * (len(p) - 1)
+            i = min(int(u), len(p) - 2)
+            ctx.ac.q_cmd[s] = p[i] + (p[i + 1] - p[i]) * (u - i)
         yield
-    for _ in range(int(0.3 / ctx.dt)):      # settle
-        yield
-    ctx.last_movej_err = {s: np.abs(np.asarray(qgoal[s]) - ctx.ac.pkt.q[s]).max() for s in qgoal}
+    yield from wait(ctx, 0.3)               # settle
+
+
+DESCENT_STEPS = 10
+
+
+def _vertical_path(ctx, side, q_goal, target, dz):
+    """Joint waypoints straight up from the solved target posture q_goal to `target` raised by dz (bottom to top):
+    each solved under the collision limits from the one below it, with a clear joint line between neighbours, so the
+    way down ends exactly in q_goal. None if any step is not clear."""
+    path = [q_goal]
+    for k in range(1, DESCENT_STEPS + 1):
+        sol = ctx.ac.solve({side: raised(target, dz * k / DESCENT_STEPS)}, [{side: path[-1]}], flip_ok=False)
+        if sol is None or not ctx.ac.path_clear({side: sol[side]}, {side: path[-1]}):
+            return None
+        path.append(sol[side])
+    return path
 
 
 def move_to(ctx, targets, T=None, seeds=None, via_home=True, flip_ok=True, order=None, sequential_fallback=False):
@@ -41,28 +60,26 @@ def move_to(ctx, targets, T=None, seeds=None, via_home=True, flip_ok=True, order
                 yield from movej(ctx, {side: q[side]}, T or 3.0)
                 continue
             # direct joint path blocked: lift the hand straight up, swing to the target raised by 0.25 m (clear of every
-            # flap) in joint space, then a Cartesian (collision-limited differential IK) descent onto the target. The
-            # whole route is planned and checked before anything moves.
-            from sim.scene_builder import HOME_Q
+            # flap) in joint space, then descend vertically onto the target along joint waypoints. The whole route is
+            # planned and checked before anything moves.
             now = ctx.ac.tcp(side)
-            up = mink.SE3.from_rotation_and_translation(now.rotation(), now.translation() + [0, 0, 0.12])
+            up = raised(now, 0.12)
             q_up = ctx.ac.solve({side: up}, [{side: ctx.pkt.q[side]}], flip_ok=False)
-            q_hi = None
-            for dz in (0.25, 0.15, 0.35, 0.45):        # first raised pose from which a clear route exists
-                T_hi = mink.SE3.from_rotation_and_translation(targets[side].rotation(), targets[side].translation() + [0, 0, dz])
-                cand = ctx.ac.solve({side: T_hi}, [{side: q[side]}, {side: np.array(HOME_Q)}], flip_ok=False)
-                if (cand is not None and q_up is not None and ctx.ac.path_clear({side: q_up[side]})
-                        and ctx.ac.path_clear({side: cand[side]}, {side: q_up[side]})):
-                    q_hi = cand
-                    break
-            if q_hi is None:
+            route = None
+            if q_up is not None and ctx.ac.path_clear({side: q_up[side]}):
+                for dz in (0.25, 0.15, 0.35, 0.45):    # first raised pose from which a clear route exists
+                    path = _vertical_path(ctx, side, q[side], targets[side], dz)
+                    if path is not None and ctx.ac.path_clear({side: path[-1]}, {side: q_up[side]}):
+                        route = path, dz
+                        break
+            if route is None:
                 raise MotionFailed(f"joint-space path of the {side} arm is not collision free (also not from above)")
+            path, dz = route
             yield from movel(ctx, {side: up}, vmax=0.10, flip_ok=False)
-            yield from movej(ctx, {side: q_hi[side]}, T or 3.0)
-            yield from movel(ctx, {side: targets[side]}, vmax=0.10, flip_ok=False)
+            yield from movej(ctx, {side: path[-1]}, T or 3.0)
+            yield from movej(ctx, {side: path[-2::-1]}, max(1.0, dz / 0.10))
         return
     if ctx.ac.clearance(q) < 0.003:
-        from sim.scene_builder import HOME_Q
         qh = {s: np.array(HOME_Q) for s in q}
         if not via_home or ctx.ac.clearance(qh) < 0.003 or ctx.ac.clearance(q, qh) < 0.003:
             raise MotionFailed(f"joint-space path to {list(targets)} is not collision free")
@@ -107,36 +124,3 @@ def wait(ctx, T):
     for _ in range(int(T / ctx.dt)):
         yield
 
-
-def follow_path(ctx, fn, T, err_ok=0.004, err_stop=0.02, max_time=None, on_tick=None, settle_at=(), settle_err=0.005):
-    """Shared-time bimanual path following with error-based time scaling: progress slows to a stop when either
-    arm lags its reference by more than err_stop (keeps the two grippers consistent on a held object)."""
-    s_ = 0.0
-    t_used = 0.0
-    max_time = max_time or 3.0 * T
-    pending = sorted(settle_at)
-    t_wait = 0.0
-    while s_ < 1.0 and t_used < max_time:
-        ref = fn(s_)
-        err = max(float(ctx.ac.ik.err_sym(sd, ref[sd])[0]) for sd in ref)
-        scale = float(np.clip((err_stop - err) / (err_stop - err_ok), 0.0, 1.0))
-        if pending and s_ >= pending[0]:          # pause at a waypoint until both arms have converged
-            t_wait += ctx.dt
-            if err < settle_err or t_wait > 3.0:          # converged, or give up after 3 s
-                pending.pop(0)
-                t_wait = 0.0
-            scale = 0.0
-        elif pending:
-            scale = min(scale, 1.0)
-        nxt = min(1.0, s_ + scale * ctx.dt / T)
-        if pending and nxt > pending[0]:
-            nxt = pending[0]
-        s_ = nxt
-        ctx.ac.track(fn(s_))
-        t_used += ctx.dt
-        if on_tick:
-            on_tick(s_, err)
-        yield
-    for _ in range(int(0.3 / ctx.dt)):
-        ctx.ac.track(fn(1.0))
-        yield

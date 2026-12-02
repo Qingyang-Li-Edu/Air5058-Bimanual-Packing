@@ -49,7 +49,7 @@ def test_braced_vase_stop_returns_above_flaps_before_moving_to_table(monkeypatch
     up, across = moves
     for side, start in (("left", left), ("right", measured_right)):
         np.testing.assert_allclose(up[side].translation()[:2], start.translation()[:2])
-        assert up[side].translation()[2] - start.translation()[2] >= tips + skills.OVER_CARTON - rim
+        assert up[side].translation()[2] - start.translation()[2] >= tips + skills.OVER_CARTON - rim - 1e-9
         np.testing.assert_allclose(across[side].translation()[2], up[side].translation()[2], atol=1e-8)
     np.testing.assert_allclose((across["left"].inverse() @ across["right"]).parameters(),
                                rel.parameters(), atol=1e-8)

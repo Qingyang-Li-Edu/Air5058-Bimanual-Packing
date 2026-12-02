@@ -1,5 +1,5 @@
-# v1.0 cell layout (single source of numbers). World: z=0 is the table top, +x points away from the robots,
-# left arm at +y. See PLAN_v1.md section 2.
+# v1.5 cell layout (single source of numbers). World: z=0 is the table top, +x points away from the robots,
+# left arm at +y. See PLAN.md section 2.
 dt: 0.002
 
 arms:
@@ -58,8 +58,8 @@ line:                     # carton line along +y (one way)
                           # left/right arms are free to pick the product (the open carton must not be in their way)
   nest_y: 0.0             # packing station centre
   out_y: 0.18             # continuous powered outbound rollers from here
-  rail_y: [0.36, 0.72]    # top flap hold-down rails; the lead-in (from y=0.30) starts beyond the front minor flap held open
-                          # at 140 deg (reaches y=0.21 for carton A) so a carton at the station never touches it
+  rail_y: [0.36, 0.72]    # top flap hold-down rails; the lead-in (from y=0.30) starts beyond the front minor flap resting open
+                          # at 110 deg (reaches y=0.18 for carton A) so a carton at the station never touches it
   rail_lead: 0.06         # length of the inclined lead-in in front of rail_y[0]
   rail_hand_y: {left: 0.24, right: 0.225} # TCP handoff lines; rear coupler extends farther downstream
   rail_top_clearance: 0.005 # clearance above the closed carton roof for tilt during the lead-in
@@ -67,9 +67,6 @@ line:                     # carton line along +y (one way)
   sealer_y: 0.65          # far enough that the left wrist, folding the +y minor, does not reach the gantry beam
   exit_y: 0.85
   guide: {height: 0.045, gap: 0.006, lateral_gap: 0.0015, t: 0.012}
-  holders: {radius: 0.003, reach: 0.90, guide_half_length: 0.065, retract: 0.04,
-            minor_half_length: 0.018, minor_side_travel: 0.15, lower: 0.205,
-            upright_deg: 92, upright_s: 1.05, retract_s: 0.60, clear_tol: 0.004}
   tray_x: [0.25, 0.34]    # catch tray between the line and the bench edge
 
 cartons:                  # RSC (FEFCO 0201): majors on the +-x walls (seam along the flow), minors on the +-y ends
@@ -77,12 +74,11 @@ cartons:                  # RSC (FEFCO 0201): majors on the +-x walls (seam alon
   mu: 0.45                # corrugated board, inside and outside
   A: {inner: [0.15, 0.30, 0.175], item: PLATE, parked: [0.49, -0.75]}
   B: {inner: [0.16, 0.22, 0.175], item: VASE, parked: [0.49, -1.07]}
-  holder_deg: 150         # the erector presents the flaps open to the line-mounted holders
-  minor_holder_deg: 140   # open outward at these angles from the erector to the station, so the tools can enter the carton
   crease:                 # environment-side semi-plastic crease model (sim/world.py)
     k: 0.15               # N m / rad
     friction: 0.01        # N m
-    rest0_deg: 90         # board memory of an unfolded flap (coplanar with its wall)
+    rest0_deg: 110        # the case erector pre-breaks the top flaps outward: they rest open here on their own
+                          # (no flap holders) until the hands fold them in Step 5
     yield_deg: 15         # folding below this angle yields the crease ...
     major_rest_deg: [25, 35]   # ... and the rest angle drops to this (random per flap)
     minor_rest_deg: [15, 20]
@@ -125,10 +121,9 @@ faults:
     p_drop: 0.4           # BAD frame is lost entirely; otherwise packets are lost inside it
     packet_px: 8000       # 8 kB jumbo packet of a mono camera = 8000 pixels = 12.5 image rows; a lost packet is a black run
     n_lost: [1, 4]
-    link_outage_probability: 0.75
     link_outage_duration: [1.5, 3.5]
 
-taught:                   # taught points of the cell program (joint seeds found offline by experiments/teach_plate.py)
+taught:                   # taught points of the cell program (joint seeds taught offline by multi-start IK on the robot-only model; the skills re-solve from them)
   plate_pinch:            # both arms: edge pinch of the overhanging plate, approach yaw psi = 20 deg (fan in); the same branch
     left: [-0.6878, -1.2218, 2.4831, -1.2613, 1.2321, -4.7124]     # carries the plate through lift and the 90 deg pitch
     right: [-0.2494, -1.2218, 2.4831, -1.2613, 0.9723, -4.7124]
@@ -136,10 +131,11 @@ taught:                   # taught points of the cell program (joint seeds found
     left: [-0.5531, -1.06, 1.2472, -1.758, -1.5708, -2.1239]
     right: [-0.3058, -0.7331, 1.2895, -0.5627, -0.3051, -4.7064]
 
-fold:                     # flap-folding postures (experiments/teach_fold.py): tool tilt about the hinge and the IK seed
-  A:                      # of the first sweep pose, per carton type; majors: LF = left hand far wall, LN = left hand near wall
-    minors: {tilt: 20, left: [0.1174, -1.4726, 2.3798, -2.1667, -2.7741, -1.2387], right: [-0.7982, -0.9548, 2.0541, -0.6291, -0.8554, -3.4633]}
-    majors: {assign: LF, tilt: 0, order: [left, right], left: [-0.416, -0.5457, 0.8571, -0.3114, -1.9868, -3.1416], right: [0.7437, -1.9009, 2.7786, -0.8776, 2.3145, 0.0]}
+fold:                     # flap-folding postures: tool tilt about the hinge (entry tilt at the resting angle, blending into the fold tilt) and the IK seed
+  A:                      # of the first sweep pose, per carton type; majors: LF = left hand far wall, LN = left hand near wall; along: |y| of
+                          # each hand on the seam as a share of the carton length (toward the flap ends, so the two wrists stay apart)
+    minors: {tilt: 20, tilt_entry_left: 45, left: [0.1174, -1.4726, 2.3798, -2.1667, -2.7741, -1.2387], right: [-0.7982, -0.9548, 2.0541, -0.6291, -0.8554, -3.4633]}
+    majors: {assign: LF, along: 0.3, tilt: 0, tilt_entry_left: -15, tilt_entry_right: 45, order: [left, right], left: [-0.3797, -0.3747, 0.6151, -0.1515, -1.9492, -3.1087], right: [0.709, -2.0371, 2.5931, -0.0051, 2.202, 0.3478]}
   B:
-    minors: {tilt: 10, tilt_entry_left: 20, left: [0.0375, -1.4616, 2.4387, -2.4478, -2.7907, -1.4639], right: [-0.7433, -0.6312, 2.2084, 1.8193, 0.7597, -0.1867]}
-    majors: {assign: LN, tilt: -20, order: [right, left], left: [-2.2805, -1.1842, 2.6675, -0.9731, -0.7772, -0.3799], right: [0.0842, -0.7285, 0.9787, -0.6004, -1.4917, 3.1704]}   # re-taught with the own-arm self-collision pair (the old seed put the upper arm into the gripper base)
+    minors: {tilt: 10, tilt_entry_left: 45, left: [0.0662, -1.4692, 2.4207, -2.3813, -2.7006, -1.4152], right: [-0.7412, -0.7826, 2.0181, -0.5279, -0.8778, -3.6416]}
+    majors: {assign: LF, along: 0.4, tilt: 0, tilt_entry_left: -15, tilt_entry_right: 45, order: [left, right], left: [-0.3791, -0.3455, 0.5556, -0.1178, -1.9485, -3.1075], right: [0.7753, -2.0059, 2.581, -0.0005, 2.2594, 0.3903]}

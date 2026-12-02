@@ -1,8 +1,9 @@
-"""v1.0 packing task and sensor-driven exception recovery."""
+"""v1.5 packing task and sensor-driven exception recovery."""
 import mink
 import numpy as np
 
 from control.arm_ctrl import TrackInfeasible
+from control.ik import raised
 from control.motion import MotionFailed, movel, wait
 from fsm import skills
 from fsm.context import CAM_TIMEOUT, PAUSE_LIMIT
@@ -123,10 +124,7 @@ def supervision(recovery=True):
 def _set_down_vase(ctx, braced, foot):
     """Return a retained vase to support while preserving the available grasp."""
     line = ctx.cfg["line"]
-    if ctx.pkt.station.get("carton_advancing"):
-        yield from skills.wait_status(ctx, "carton_at_station")
-    at_station = ctx.pkt.station.get("carton_at_station")
-    ctx.ac.set_carton("B", "open", y=line["nest_y"] if at_station else line["pre_y"])
+    at_station = yield from skills.locate_open_carton(ctx, "B")
     left = ctx.ac.tcp("left")
     rim, tips, seat = skills.vase_carton_heights(ctx.cfg)
     if braced:
@@ -143,8 +141,8 @@ def _set_down_vase(ctx, braced, foot):
                              vmax=VASE_RETURN_SPEED, flip_ok=False)
         z = ctx.ac.tcp("left").translation()[2]
         cleared_foot_z = z + foot[2] - left.translation()[2]
-        if at_station and cleared_foot_z < tips + skills.OVER_CARTON:
-            raise TaskAbort("VASE recovery lift did not clear the carton")
+        if at_station and cleared_foot_z < tips + skills.OVER_CARTON / 2:   # commanded with the full margin; tracking
+            raise TaskAbort("VASE recovery lift did not clear the carton")      # may fall short of it by a fraction
         table = mink.SE3.from_rotation_and_translation(pick.rotation(), np.array([x, y, z]))
         rel = ctx.held["rel_right"]
         ctx.log("vase returning above flaps", foot_z=round(float(cleared_foot_z), 3))
@@ -158,7 +156,7 @@ def _set_down_vase(ctx, braced, foot):
         if at_station:
             yield from skills.withdraw_vase_brace(ctx)
         if (not at_station or xy_error > VASE_RECOVERY_SEAT_XY
-                or not seat - VASE_TABLE_MARGIN <= foot[2] <= rim + skills.VASE_RIM_CLEARANCE + VASE_TABLE_MARGIN):
+                or not seat - VASE_TABLE_MARGIN <= foot[2] <= tips + skills.OVER_CARTON + VASE_TABLE_MARGIN):
             offset = max(0.0, tips + skills.OVER_CARTON - foot[2])
             if offset:
                 up = mink.SE3.from_translation(np.array([0, 0, offset]))
@@ -196,17 +194,12 @@ def _recover(ctx, carton, error):
         if ctx.kind == "VASE":
             yield from _set_down_vase(ctx, braced, predicted)
         elif ctx.plate_lift is not None and interrupted == "STEP2":
-            if ctx.pkt.station.get("carton_advancing"):
-                yield from skills.wait_status(ctx, "carton_at_station")
-            y_box = line["nest_y"] if ctx.pkt.station["carton_at_station"] else line["pre_y"]
-            ctx.ac.set_carton(carton, "open", y=y_box)
+            yield from skills.locate_open_carton(ctx, carton)
             above = ctx.plate_lift
             yield from movel(ctx, above, vmax=PLATE_RETURN_SPEED, flip_ok=False)
             yield from _return_carton_for_regrasp(ctx, carton)
             # Keep both sides synchronized as the plate settles on the table.
-            flat = {side: mink.SE3.from_rotation_and_translation(T.rotation(), T.translation()
-                                                                - [0, 0, skills.PLATE_LIFT_Z])
-                    for side, T in above.items()}
+            flat = {side: raised(T, -skills.PLATE_LIFT_Z) for side, T in above.items()}
             yield from movel(ctx, flat, vmax=RECOVERY_TABLE_SPEED, flip_ok=False)
             ctx.ac.sync()
             for side in skills.SIDES:

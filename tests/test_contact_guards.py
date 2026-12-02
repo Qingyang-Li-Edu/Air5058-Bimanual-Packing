@@ -31,7 +31,7 @@ def test_vase_carry_stops_progress_until_the_brace_recovers(recontact):
     goal = skills.pose([0.35, 0, 0.23], skills.DOWN, skills.X)
 
     def drive():
-        for _ in skills._carry_vase(ctx, goal, goal):
+        for _ in skills._carry_vase(ctx, goal):
             ctx.t += ctx.dt
 
     if recontact:

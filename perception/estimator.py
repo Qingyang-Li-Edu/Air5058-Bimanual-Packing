@@ -1,4 +1,4 @@
-"""Product estimator for the infeed belt (PLAN_v1.md section 6). Sees only SensorPacket images and the camera model.
+"""Product estimator for the infeed belt (PLAN.md section 6). Sees only SensorPacket images and the camera model.
 
 Pipeline per camera frame:
   1. foreground = difference to the commissioning image of the empty belt, inside the infeed region of interest
@@ -27,6 +27,7 @@ AREA_RANGE = (350, 9000)    # px, plausible product blob area at the infeed
 REGAIN_N, REGAIN_WINDOW_S, REGAIN_SPREAD = 4, 1.5, 0.012
 LIP_TOP_BAND = 0.006
 LIP_MIN_PIXELS = 35
+P_FIX = np.diag([0.004 ** 2, 0.004 ** 2, np.radians(2) ** 2, 0.2 ** 2, 0.2 ** 2, 0.1 ** 2])   # covariance of a fresh fix
 
 
 def wrap_pi(a):
@@ -73,7 +74,6 @@ class ProductEstimator:
         self._rejected = deque(maxlen=REGAIN_N)
         self._prev_mask = None
         self.votes = deque(maxlen=K_VOTE)
-        self.history = deque(maxlen=2 * K_VOTE)
         self.kind = None                    # vote result: "PLATE" | "VASE" | None (not decided / contradictory)
         self.kind_locked = False
         self.stats = dict(frames=0, no_blob=0, gated=0, accepted=0, damaged=0, regained=0)
@@ -151,7 +151,7 @@ class ProductEstimator:
         self.x = F @ self.x
         self.P = F @ self.P @ F.T + Q
 
-    def _correct(self, z, has_yaw):
+    def _innovation(self, z, has_yaw):
         H = np.zeros((3, 6))
         H[0, 0] = H[1, 1] = H[2, 2] = 1.0
         R = self.R.copy()
@@ -162,7 +162,7 @@ class ProductEstimator:
         y[2] = wrap_pi(y[2])
         S = H @ self.P @ H.T + R
         m2 = float(y @ np.linalg.solve(S, y))
-        return H, R, y, S, m2
+        return H, y, S, m2
 
     def push(self, dxy, dyaw=0.0):
         """Known displacement of the item (e.g. the commanded drag of the fingertips): shifts the filter state."""
@@ -178,7 +178,6 @@ class ProductEstimator:
     def start_classification(self):
         self.resync()
         self.votes.clear()
-        self.history.clear()
         self.kind = None
         self.kind_locked = False
 
@@ -267,7 +266,6 @@ class ProductEstimator:
         guess, z = m
         if not self.kind_locked:
             self.votes.append(guess)
-            self.history.append(guess)
             self._decide_kind()
         elif self.robust and guess != self.kind:
             return
@@ -279,18 +277,18 @@ class ProductEstimator:
             return
         if not self.initialised:
             self.x = np.array([z[0], z[1], z[2] if has_yaw else 0.0, 0, 0, 0])
-            self.P = np.diag([0.004 ** 2, 0.004 ** 2, np.radians(2) ** 2, 0.2 ** 2, 0.2 ** 2, 0.1 ** 2])
+            self.P = P_FIX.copy()
             self.initialised, self.last_fix_t = True, t
             self.stats["accepted"] += 1
             return
-        H, R, y, S, m2 = self._correct(z, has_yaw)
+        H, y, S, m2 = self._innovation(z, has_yaw)
         if m2 > self.gate:
             self.stats["gated"] += 1
             self._rejected.append((t, z[:2].copy()))
             if self._lockout_regain(t):
                 self.x[:2] = np.mean([p for _, p in self._rejected], axis=0)
                 self.x[3:5] = 0
-                self.P = np.diag([0.004 ** 2, 0.004 ** 2, np.radians(2) ** 2, 0.2 ** 2, 0.2 ** 2, 0.1 ** 2])
+                self.P = P_FIX.copy()
                 self._rejected.clear()
                 self.stats["regained"] += 1
                 self.last_fix_t = t
@@ -311,8 +309,7 @@ class ProductEstimator:
         return t - ts[0] <= REGAIN_WINDOW_S and np.ptp(ps, axis=0).max() < REGAIN_SPREAD
 
     def _decide_kind(self):
-        """Majority of the last K single-frame decisions; None if no kind has a strict majority of the last 2K frames
-        (contradictory evidence, the FSM then stops instead of choosing a carton)."""
+        """Majority of the last K single-frame decisions; None until K frames agree by majority."""
         if not self.robust and self.votes:
             self.kind = self.votes[-1]
             return
@@ -330,14 +327,3 @@ class ProductEstimator:
     def pose(self):
         """Filtered (x, y, yaw) of the product; yaw is meaningless for the vase."""
         return self.x[:3].copy()
-
-    @property
-    def cov_xy(self):
-        return self.P[:2, :2].copy()
-
-    def contradictory(self):
-        """True when the last 2K frames disagree about the kind (neither kind has 2/3 of the votes)."""
-        if len(self.history) < 2 * K_VOTE:
-            return False
-        n = sum(h == "PLATE" for h in self.history)
-        return 1 / 3 < n / len(self.history) < 2 / 3

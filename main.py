@@ -1,4 +1,4 @@
-"""Run one v1.0 packing episode and export the video, logs and figures."""
+"""Run one v1.5 packing episode and export the video, logs and figures."""
 import argparse
 import json
 
@@ -20,7 +20,7 @@ def main():
     parser.add_argument("--max-sim", type=float, default=600.0)
     parser.add_argument("--out")
     args = parser.parse_args()
-    out = args.out or f"out/v1/run_{args.seed}"
+    out = args.out or f"out/v1.5/run_{args.seed}"
     result = run_one(args.seed, f1=args.f1 or args.f1_at is not None or args.f1_force is not None,
                      f2=args.f2 or args.f2_persistent or args.f2_blackout is not None,
                      recovery=not args.no_recovery, ablate=args.ablate, f2_blackout=args.f2_blackout,

@@ -6,10 +6,12 @@ __pycache__/
 .venv/
 .claude/
 MUJOCO_LOG.TXT
-# duplicate of report/AIR5058_demo_video.mp4
-out/final_video.mp4
-
-# v1 dev artefacts: videos, snapshots, scratch images (logs stay tracked)
-out/v1/*.mp4
-out/v1/*.pkl
-out/v1/*.png
+# Retain the v1.5 aggregate results only; per-episode artifacts and archived versions stay local.
+/out/*
+!/out/v1.5/
+/out/v1.5/*
+!/out/v1.5/calibrate_*
+!/out/v1.5/final_*/
+/out/v1.5/final_*/*
+!/out/v1.5/final_*/summary.json
+!/out/v1.5/final_*/fig_ablation.png

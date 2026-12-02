@@ -1,7 +1,7 @@
-"""MjSpec scene builder for the v1.0 cell.  build(cfg, product=..., robot_only=False) -> MjSpec.
+"""MjSpec scene builder for the v1.5 cell.  build(cfg, product=..., robot_only=False) -> MjSpec.
 
 World frame: z=0 is the table top, +x points away from the robots, left arm at +y.
-Layout (PLAN_v1.md section 2): infeed belt along -x on the bench, carton line along +y in front of the robots
+Layout (PLAN.md section 2): infeed belt along -x on the bench, carton line along +y in front of the robots
 (case erector -> packing station at y=0 -> flap hold-down rails -> case sealer), EPE cushion bins on both sides.
 
 robot_only=True builds the arms plus the static cell (no products, cartons or cushions) and the planner's keep-out
@@ -41,14 +41,11 @@ def quat_z(deg):
     return [np.cos(a), 0, 0, np.sin(a)]
 
 
-def smoothstep(u):
-    return u * u * (3 - 2 * u)
-
-
 def _lookat(pos, target, up=(0, 0, 1)):
     z = np.asarray(pos, float) - np.asarray(target, float)
     z /= np.linalg.norm(z)
-    x = np.cross(up, z); x /= np.linalg.norm(x)
+    x = np.cross(up, z)
+    x /= np.linalg.norm(x)
     y = np.cross(z, x)
     return list(x) + list(y)
 
@@ -241,83 +238,6 @@ def carton_dims(cfg, name):
                 closed_top=depth + 3 * t + 0.0005)       # top face of the closed majors (carton frame)
 
 
-def holder_positions(cfg, carton, y, retracted=0.0, upright=0.0):
-    line = cfg["line"]
-    h, d = line["holders"], carton_dims(cfg, carton)
-    positions = {}
-    for major, key, axis in ((True, "holder_deg", 0), (False, "minor_holder_deg", 1)):
-        open_angle = np.radians(cfg["cartons"][key])
-        angle = open_angle + (np.radians(h["upright_deg"]) - open_angle) * upright
-        r = h["reach"] * d["fd"]
-        rim = line["z"] + d["ztop"] + (d["t"] + 0.0005 if major else 0)
-        # Position the inner surface of each round guide tangent to the open board.
-        hinge = (d["ix"] if major else d["iy"]) / 2 + d["t"]
-        outset = hinge - r * np.cos(angle) - h["radius"] * np.sin(angle)
-        z = rim + r * np.sin(angle) - h["radius"] * np.cos(angle)
-        parked = hinge - r * np.cos(open_angle) - h["radius"] * np.sin(open_angle) + h["retract"]
-        parked_z = rim + r * np.sin(open_angle) - h["radius"] * np.cos(open_angle) - h["lower"]
-        # Lift above the free edge before sliding out over the flap, then descend to the original parked position.
-        lift, slide, lower = smoothstep(np.clip(3 * retracted - np.arange(3), 0.0, 1.0))
-        over_tip = rim + d["fd"] + d["t"] + h["radius"] + h["clear_tol"]
-        z += lift * (over_tip - z)
-        z += lower * (parked_z - z)
-        for side in (-1, 1):
-            point = np.array([line["x"], y, z])
-            point[axis] += side * (outset + (parked - outset) * slide)
-            if not major:
-                point[0] -= h["minor_side_travel"] * slide
-            positions[f"holder_{'major' if major else 'minor'}{side}"] = point
-    return positions
-
-
-def _flap_holders(spec, cfg, robot_only):
-    line, h = cfg["line"], cfg["line"]["holders"]
-    wb = spec.worldbody
-    r = h["radius"]
-    positions = holder_positions(cfg, "B", line["feed_y"], retracted=not robot_only)
-    if not robot_only:
-        carriage = wb.add_body(name="holder_carriage")
-        carriage.add_joint(name="holder_travel", type=mujoco.mjtJoint.mjJNT_SLIDE, axis=[0, 1, 0],
-                           damping=0.02, armature=0.02)
-        carriage.add_joint(name="holder_lower", type=mujoco.mjtJoint.mjJNT_SLIDE, axis=[0, 0, 1],
-                           damping=0.1, armature=0.02)
-        carriage.add_geom(type=BOX, size=[0.06, 0.03, 0.003], pos=[line["x"], 0, line["z"] - 0.09],
-                          material="frame", mass=0.08, contype=0, conaffinity=0)
-    for name, pos in positions.items():
-        major = "major" in name
-        half_length = h["guide_half_length"] if major else h["minor_half_length"]
-        kwargs = dict(name=name, type=CAPSULE, size=[r, half_length, 0],
-                      quat=[0.70710678, -0.70710678, 0, 0] if major else [0.70710678, 0, 0.70710678, 0],
-                      material="steel", priority=2, condim=1, **HARD)
-        if robot_only:
-            wb.add_geom(pos=pos, **kwargs)
-        else:
-            side = -1 if name.endswith("-1") else 1
-            base = holder_positions(cfg, "B", 0)[name]
-            slide = carriage.add_body(name=name, pos=base)
-            axis = [side, 0, 0] if major else [0, side, 0]
-            slide.add_joint(name=name, type=mujoco.mjtJoint.mjJNT_SLIDE, axis=axis, damping=0.5, armature=0.002)
-            if not major:
-                slide.add_joint(name=f"{name}_side", type=mujoco.mjtJoint.mjJNT_SLIDE, axis=[1, 0, 0],
-                                damping=0.5, armature=0.002)
-            height = f"{name}_height"
-            slide.add_joint(name=height, type=mujoco.mjtJoint.mjJNT_SLIDE, axis=[0, 0, 1],
-                            damping=0.5, armature=0.002)
-            # A transport latch fixes the guide to the common lift until the upright stroke starts.
-            spec.add_equality(name=f"{height}_latch", type=mujoco.mjtEq.mjEQ_JOINT,
-                              objtype=mujoco.mjtObj.mjOBJ_JOINT, name1=height,
-                              solref=HARD["solref"], solimp=[0.999, 0.999, 0.001, 0.5, 2])
-            slide.add_geom(mass=0.015, **kwargs)
-    # End uprights anchored to the side of the line frame.
-    for side in (-1, 1):
-        x = line["x"] + side * ((line["belt_x"][1] - line["belt_x"][0]) / 2 + 0.020)
-        y = line["feed_y"] - h["guide_half_length"]
-        wb.add_geom(name=f"holder_post{side}", type=BOX, size=[0.005, 0.008, 0.072],
-                    pos=[x, y, line["z"] - 0.05], material="frame")
-        wb.add_geom(name=f"holder_base{side}", type=BOX, size=[0.014, 0.018, 0.006],
-                    pos=[x, y, line["z"] - 0.117], material="frame")
-
-
 def add_carton(spec, cfg, name, pos):
     """RSC (FEFCO 0201): majors hinged on the +-x walls, minors on the +-y ends. Flap joints carry no spring:
     the board's crease memory is the environment model in sim/world.py."""
@@ -444,6 +364,11 @@ def _station(spec, cfg):
                                    pos=[L["x"], L["nest_y"] + d["iy"] / 2 + d["t"] + G["gap"] + G["t"] / 2, z])
     gate.add_geom(name="gate_g", type=BOX, size=[(L["belt_x"][1] - L["belt_x"][0]) / 2, G["t"] / 2, G["height"] / 2],
                   material="safety", priority=1, **HARD)
+    back = spec.worldbody.add_body(name="back_stop", mocap=True,     # rises behind a carton stopped at the gate
+                                   pos=[L["x"], L["nest_y"] - d["iy"] / 2 - d["t"] - G["gap"] - G["t"] / 2,
+                                        L["z"] - G["height"]])
+    back.add_geom(name="back_stop_g", type=BOX, size=[(L["belt_x"][1] - L["belt_x"][0]) / 2, G["t"] / 2, G["height"] / 2],
+                  material="safety", priority=1, **HARD)
     pre = spec.worldbody.add_body(name="pre_gate", mocap=True,
                                   pos=[L["x"], L["pre_y"] + d["iy"] / 2 + d["t"] + G["gap"] + G["t"] / 2, z])
     pre.add_geom(name="pre_gate_g", type=BOX, size=[(L["belt_x"][1] - L["belt_x"][0]) / 2, G["t"] / 2, G["height"] / 2],
@@ -468,27 +393,22 @@ def _keepouts(spec, cfg):
         for sy in (-1, 1):
             spec.worldbody.add_geom(name=f"keepout{nm}_wy{sy}", size=[hx + m, t / 2 + m, hz],
                                     pos=[L["x"], L["nest_y"] + sy * (hy - t / 2), zc], **kw)
-        a = np.radians(cfg["cartons"]["holder_deg"])
-        for sx in (-1, 1):                 # majors held open by the holders: a thin plate along the flap's real direction
-            dx, dz = -sx * np.cos(a), np.sin(a)                      # a=0 points at the seam, 180 deg outward
+        # flap plates along the flap's real direction (a=0 points at the seam, 180 deg outward), resting open at the
+        # erector's pre-break angle
+        a = np.radians(cfg["cartons"]["crease"]["rest0_deg"])
+        for sx in (-1, 1):
+            dx, dz = -sx * np.cos(a), np.sin(a)
             hinge = np.array([L["x"] + sx * (d["ix"] / 2 + t), L["nest_y"], z0 + d["ztop"] + t])
-            c = hinge + d["fd"] / 2 * np.array([dx, 0.0, dz])
             beta = np.arctan2(-dz, dx)
-            spec.worldbody.add_geom(name=f"keepout{nm}_maj{sx}", size=[d["fd"] / 2 + m, hy + m, t / 2 + m], pos=c,
+            spec.worldbody.add_geom(name=f"keepout{nm}_maj{sx}", size=[d["fd"] / 2 + m, hy + m, t / 2 + m],
+                                    pos=hinge + d["fd"] / 2 * np.array([dx, 0.0, dz]),
                                     quat=[np.cos(beta / 2), 0, np.sin(beta / 2), 0], **kw)
-        for sx in (-1, 1):                 # majors standing vertical (flaps released by the holders, not yet folded)
-            spec.worldbody.add_geom(name=f"keepout{nm}_maj90{sx}", size=[t / 2 + m, hy + m, d["fd"] / 2 + m],
-                                    pos=[L["x"] + sx * (d["ix"] / 2 + t), L["nest_y"], z0 + d["ztop"] + t + d["fd"] / 2], **kw)
-        for sy in (-1, 1):                 # minors standing vertical
-            spec.worldbody.add_geom(name=f"keepout{nm}_min90{sy}", size=[hx + m, t / 2 + m, d["fd"] / 2 + m],
-                                    pos=[L["x"], L["nest_y"] + sy * (d["iy"] / 2 + t), z0 + d["ztop"] + d["fd"] / 2], **kw)
-        am = np.radians(cfg["cartons"]["minor_holder_deg"])
-        for sy in (-1, 1):                 # minors held open by the ploughs
-            dy, dz = -sy * np.cos(am), np.sin(am)
+        for sy in (-1, 1):
+            dy, dz = -sy * np.cos(a), np.sin(a)
             hinge = np.array([L["x"], L["nest_y"] + sy * (d["iy"] / 2 + t), z0 + d["ztop"]])
-            c = hinge + d["fd"] / 2 * np.array([0.0, dy, dz])
             gam = np.arctan2(dz, dy)
-            spec.worldbody.add_geom(name=f"keepout{nm}_min{sy}", size=[hx + m, d["fd"] / 2 + m, t / 2 + m], pos=c,
+            spec.worldbody.add_geom(name=f"keepout{nm}_min{sy}", size=[hx + m, d["fd"] / 2 + m, t / 2 + m],
+                                    pos=hinge + d["fd"] / 2 * np.array([0.0, dy, dz]),
                                     quat=[np.cos(gam / 2), np.sin(gam / 2), 0, 0], **kw)
 
 
@@ -516,7 +436,6 @@ def build(cfg=None, robot_only=False, product=None):
     wb.add_light(pos=[-1.0, 1.0, 2.0], dir=[0.5, -0.5, -1], diffuse=[0.25] * 3, specular=[0.0] * 3, castshadow=False)
 
     _static_cell(spec, cfg)
-    _flap_holders(spec, cfg, robot_only)
     A = cfg["arms"]
     for side, sy in (("left", 1), ("right", -1)):
         fr = wb.add_frame(pos=[A["base_x"], sy * A["base_y"], A["base_z"]], quat=[0, 0, 0, 1])

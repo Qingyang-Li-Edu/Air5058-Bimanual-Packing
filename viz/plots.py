@@ -42,23 +42,31 @@ def make_all(out_dir, name="run", keyframes=None):
             ax.scatter(*p[i], color="k", marker="X", s=90, zorder=5)
     ax.plot(d["item_gt"][:, 0], d["item_gt"][:, 1], d["item_gt"][:, 2], color="tab:green", lw=1.0, ls="--", label="item (GT)")
     ax.scatter([], [], color="k", marker="X", s=60, label="fault onset")
-    ax.set_xlabel("x [m]"); ax.set_ylabel("y [m]"); ax.set_zlabel("z [m]")
+    ax.set_xlabel("x [m]")
+    ax.set_ylabel("y [m]")
+    ax.set_zlabel("z [m]")
     ax.set_title("End-effector trajectories (o start, s end)")
     ax.legend(loc="upper left", fontsize=8)
-    fig.tight_layout(); fig.savefig(f"{out_dir}/fig_traj3d.png", dpi=160); plt.close(fig)
+    fig.tight_layout()
+    fig.savefig(f"{out_dir}/fig_traj3d.png", dpi=160)
+    plt.close(fig)
 
     # ---- error evolution ----
     has_item_force = "item_force_N" in d
     fig, axs = plt.subplots(5 if has_item_force else 4, 1, figsize=(10, 11 if has_item_force else 9.5), sharex=True)
     for s in ("left", "right"):
         axs[0].plot(t, d[f"err_{s}"] * 1000, color=COL[s], lw=0.9, label=f"{s}")
-    axs[0].set_ylabel("robot-target\nposition error [mm]"); axs[0].set_yscale("symlog", linthresh=5); axs[0].legend(fontsize=8)
+    axs[0].set_ylabel("robot-target\nposition error [mm]")
+    axs[0].set_yscale("symlog", linthresh=5)
+    axs[0].legend(fontsize=8)
     for s in ("left", "right"):
         axs[1].plot(t, d[f"rot_{s}"], color=COL[s], lw=0.9)
-    axs[1].set_ylabel("robot-target\norientation error [deg]"); axs[1].set_yscale("symlog", linthresh=2)
+    axs[1].set_ylabel("robot-target\norientation error [deg]")
+    axs[1].set_yscale("symlog", linthresh=2)
     item_err = np.where(d["held"], np.nan, d["item_err"]) if "held" in d else d["item_err"]
     axs[2].plot(t, item_err * 1000, color="tab:green", lw=0.9)
-    axs[2].set_ylabel("item pose error\n(estimate vs GT) [mm]"); axs[2].set_yscale("symlog", linthresh=5)
+    axs[2].set_ylabel("item pose error\n(estimate vs GT) [mm]")
+    axs[2].set_yscale("symlog", linthresh=5)
     for s in ("left", "right"):
         axs[3].plot(t, d[f"force_{s}"], color=COL[s], lw=0.9, label=f"{s} wrist force")
     axs[3].set_ylabel("env. force [N]")
@@ -78,7 +86,9 @@ def make_all(out_dir, name="run", keyframes=None):
     for sg in segs:                                             # state labels along the top axis
         axs[0].text(t[sg[0]], axs[0].get_ylim()[1], names[int(state[sg[0]])], rotation=60, fontsize=6, va="bottom")
     fig.suptitle("Robot-target error evolution (dotted: fault onset, dashed: recovery start)", y=1.0, fontsize=10)
-    fig.tight_layout(); fig.savefig(f"{out_dir}/fig_errors.png", dpi=160); plt.close(fig)
+    fig.tight_layout()
+    fig.savefig(f"{out_dir}/fig_errors.png", dpi=160)
+    plt.close(fig)
 
     # ---- keyframes ----
     if keyframes:

@@ -8,7 +8,7 @@ a payload weight it estimated while holding the item still; what remains is the 
 import mink
 import numpy as np
 
-from control.ik import SIDES, DualArmIK, driver_for_gap
+from control.ik import SIDES, DualArmIK, driver_for_gap, gap_from_driver
 from control.motion import MotionFailed
 from sim.scene_builder import HOME_Q, build, load_cfg
 
@@ -16,16 +16,14 @@ G = 9.81
 HOLD_MAX_S = 1.0          # continuous infeasible tracking longer than this -> abort the motion
 LEAD_MAX = 0.3            # rad: how far the joint command may run ahead of the encoders. A narrow band (0.05) made the arm lag
                           # every moving target (the servo needs ~0.2 s * joint speed of lead): sweep tracking errors of 100 mm
+CMD_CLEARANCE = 0.002     # m: a joint command may not bring the arms (or an arm and itself) closer than this. The collision
+                          # limit holds at the measured joints, but the command runs ahead of them (LEAD_MAX), and with a
+                          # resisting flap the integrated lead drove both wrists into each other (504 N, VASE majors)
 OVERCLOSE = 0.006         # m: commanded gap is this much below the item, the force limit sets the squeeze
 
 
 class TrackInfeasible(MotionFailed):
     """Tracking target cannot be reached without violating a collision limit."""
-
-
-def gap_from_driver(g):
-    """Pad-to-pad distance (m) from the gripper driver encoder (0 open .. 0.8 closed)."""
-    return 2 * (0.0467 - 0.053 * g) - 0.008
 
 
 class ArmCtrl:
@@ -35,7 +33,7 @@ class ArmCtrl:
         self.model = build(self.cfg, robot_only=True).compile()
         self._keepout0 = {g: self.model.geom_pos[g].copy() for g in range(self.model.ngeom)
                           if self.model.geom(g).name.startswith("keepout")}
-        self.ik = DualArmIK(self.model, dt=dt, collisions=collisions, station_cfg=self.cfg)
+        self.ik = DualArmIK(self.model, dt=dt, collisions=collisions)
         self.qadr = self.ik.qadr
         self.q_full = np.zeros(self.model.nq)
         self.q_cmd = {s: np.array(HOME_Q) for s in SIDES}
@@ -44,7 +42,7 @@ class ArmCtrl:
         self.grip_force = {}
         self.station = {}             # pack-station requests forwarded with the command
         self.payload = {s: 0.0 for s in SIDES}      # N, weight of a held item carried by this gripper
-        self.tool_m, self.tool_c = self.ik.tool_model()
+        self.tool_m = self.ik.tool_mass()
         self.n_hold_run = 0
         self.pkt = None
 
@@ -72,7 +70,7 @@ class ArmCtrl:
         dy = 0.0 if y is None else y - self.cfg["line"]["nest_y"]
         for g, p in self._keepout0.items():
             self.model.geom_pos[g] = p + [0.0, dy, 0.0]
-        self.ik.set_carton(name, state, gripper_inside=state == "majors_folded", y=y)
+        self.ik.set_carton(name, state, gripper_inside=state == "majors_folded")
 
     # ---- forces ----
     def ft_world(self, side):
@@ -82,7 +80,7 @@ class ArmCtrl:
     def env_force(self, side):
         """Force of the environment on the gripper, world frame (N), with the gripper's own weight and the
         estimated payload removed (so pressing down reads positive z)."""
-        return np.array([0.0, 0.0, self.tool_m * G]) - self.ft_world(side) + np.array([0.0, 0.0, self.payload[side]])
+        return self.env_force_raw(side) + np.array([0.0, 0.0, self.payload[side]])
 
     def env_force_raw(self, side):
         """Same without the payload deduction (used to estimate the payload)."""
@@ -123,6 +121,7 @@ class ArmCtrl:
                 raise TrackInfeasible(f"IK infeasible under collision limits for {HOLD_MAX_S}s") from None
             return self.cmd()
         self.n_hold_run = 0
+        prev = {s: self.q_cmd[s].copy() for s in targets}
         for s in targets:
             dq = np.clip(np.array([v[self.model.joint(j).dofadr[0]] for j in self.ik.jnames[s]]) * self.dt,
                          -max_dq, max_dq)
@@ -143,7 +142,28 @@ class ArmCtrl:
                     pushing_down = vertical > 0.0
                     delta[pushing_down] *= 1.0 - excess / vertical[pushing_down].sum()
                     self.q_cmd[s] = q + delta
+        if self.ik.collisions:
+            self._guard_command(prev)
         return self.cmd()
+
+    def _guard_command(self, prev):
+        """Never wind a joint command further into a collision: if the new commands bring the robot geometry closer
+        than CMD_CLEARANCE (and closer than the previous commands), hold the arm whose step does it (trying one arm,
+        then both), so the other arm keeps working."""
+        def clearance(hold):
+            q = self.q_full.copy()
+            for s in SIDES:
+                q[self.qadr[s]] = prev[s] if s in hold else self.q_cmd[s]
+            return self.ik.robot_clearance(q)
+        c_new = clearance(())
+        c_old = clearance(tuple(prev))
+        if c_new >= CMD_CLEARANCE or c_new >= c_old:
+            return
+        for hold in [(s,) for s in prev] + [tuple(prev)]:
+            if len(hold) == len(prev) or clearance(hold) >= min(CMD_CLEARANCE, c_old):
+                for s in hold:
+                    self.q_cmd[s] = prev[s]
+                return
 
     def cmd(self):
         c = dict(q={s: self.q_cmd[s].copy() for s in SIDES}, grip=dict(self.grip_cmd), station=dict(self.station))
@@ -191,13 +211,12 @@ class ArmCtrl:
         change along the path, so a resting arm sitting at an obstacle's safety skin does not count."""
         q_from = {**{s: self.pkt.q[s].copy() for s in SIDES}, **(q_from or {})}
         moving = set(q_to)
-        pairs = [(ga, gb) for ga, gb in self.ik.pairs]
         best = np.inf
         for t in np.linspace(0, 1, n):
             full = self.q_full.copy()
             for s in SIDES:
                 full[self.qadr[s]] = (1 - t) * np.asarray(q_from[s]) + t * np.asarray(q_to.get(s, q_from[s]))
-            best = min(best, self.ik.min_distance(full, moving=moving, owner=self._owner, pairs=pairs))
+            best = min(best, self.ik.min_distance(full, moving=moving, owner=self._owner))
         return best
 
     def path_clear(self, q_to, q_from=None, margin=0.003, n=30):

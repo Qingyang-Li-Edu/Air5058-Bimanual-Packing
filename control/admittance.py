@@ -1,4 +1,4 @@
-"""The one admittance law of the cell (PLAN_v1.md section 6), used by every force-controlled skill: touch-down,
+"""The one admittance law of the cell (PLAN.md section 6), used by every force-controlled skill: touch-down,
 cushion press, flap sweeps and the press-and-follow of Step 6.
 
     D xdot + K x = f_ref - f_meas        (along one axis, force = push of the environment on the tool)

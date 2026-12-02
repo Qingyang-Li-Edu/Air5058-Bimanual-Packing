@@ -58,11 +58,11 @@ def test_carton_flow_and_sealing(seed):
     cfg = w.cfg
     assert _run(w, cmd, lambda: w.status()["carton_at_prestation"], 15)
     assert abs(w.data.body(f"carton{c}").xpos[1] - cfg["line"]["pre_y"]) < 0.02
-    assert w.holders and np.degrees(w.data.qpos[w.flaps[f"carton{c}_majorj1"]["qadr"]]) > 95   # held open
+    assert np.degrees(w.data.qpos[w.flaps[f"carton{c}_majorj1"]["qadr"]]) > 100   # resting open (pre-broken)
     cmd["station"]["carton_advance"] = "go"
     assert _run(w, cmd, lambda: w.status()["carton_at_station"], 30)
     assert abs(w.data.body(f"carton{c}").xpos[1] - cfg["line"]["nest_y"]) < 0.02
-    cmd["station"].update(holders="retracted", gate="down", nest_roller="on")
+    cmd["station"].update(gate="down", nest_roller="on")
     flaps = [f for f in w.flaps.values() if f["carton"] == c]
     for _ in range(int(14 / 0.02)):          # stand-in for the hands: hold all flaps shut until the rails take over
         if w.data.body(f"carton{c}").xpos[1] < cfg["line"]["rail_y"][0]:

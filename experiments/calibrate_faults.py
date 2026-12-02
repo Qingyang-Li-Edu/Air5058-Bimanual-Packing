@@ -1,4 +1,4 @@
-"""Phase 1 calibration of the two runtime faults (PLAN_v1.md section 5).
+"""Phase 1 calibration of the two runtime faults (PLAN.md section 5).
 
     python -m experiments.calibrate_faults f2     F2 (GigE packet loss): how far does a damaged frame pull a naive
                                                   foreground-blob position estimate?
@@ -75,7 +75,7 @@ def f2():
             print(f"{kind:6s} {k:9s} {len(e):6d} {(e > 5).mean():6.3f} {(e > 10).mean():6.3f} {(e > 20).mean():6.3f} "
                   f"{e.max():7.1f} {np.median(e):7.2f}")
     print(f"frames with a wrong or undecided kind vote after the first 10 frames: robust {wrong['robust']}, raw {wrong['raw']}")
-    json.dump(summary, open("out/v1/calibrate_f2.json", "w"), indent=1)
+    json.dump(summary, open("out/v1.5/calibrate_f2.json", "w"), indent=1)
 
 
 def held_world(kind, seed=3, grip=255.0, force=None):
@@ -188,7 +188,7 @@ def f1():
                   f"{a[:, 3].mean():8.2f} {a[:, 4].max():7.1f}")
         w.close()
     print(f"configured: force {f1c['force']} N, duration {f1c['duration']} s")
-    json.dump(summary, open("out/v1/calibrate_f1.json", "w"), indent=1)
+    json.dump(summary, open("out/v1.5/calibrate_f1.json", "w"), indent=1)
 
 
 def main():

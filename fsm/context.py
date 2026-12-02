@@ -1,5 +1,6 @@
 """Shared context for skills: latest SensorPacket, arm controller, estimator, event log, and the drive loop."""
 from control.arm_ctrl import ArmCtrl
+from control.motion import MotionFailed
 from sim.scene_builder import load_cfg
 
 HAND_X = 0.18          # hands this far forward of the robots can already be seen at the belt edge of the image
@@ -20,8 +21,6 @@ class Ctx:
         self.state = "INIT"             # task FSM state (HUD)
         self.events = []
         self.t = 0.0
-        self.last_frame_t = 0.0         # time of the last overhead frame that arrived (camera dropout detection)
-        self.last_img = None
         self.paused = None
         self.hold_armed = False         # the product is expected to be clamped (drop / slip monitor armed)
         self.brace_armed = False
@@ -32,18 +31,14 @@ class Ctx:
         self.vase_pick = None           # reversible neck TCP pose above the original table support
         self.plate_lift = None          # reversible waypoint before the plate pitch
         self.verify_seat = False       # set when a protective stop interrupts a held load
-        self.hook = None                # development hook: called with a label at selected moments (never feeds the controller)
 
     def update(self, pkt):
         self.pkt = pkt
         self.t = pkt.t
-        if pkt.overhead is not None:
-            self.last_frame_t = pkt.t
-            self.last_img = pkt.overhead
         self.ac.update(pkt)
         if self.est is not None:
-            over = any(self.ac.tcp(sd).translation()[0] > HAND_X and abs(self.ac.tcp(sd).translation()[1]) < HAND_Y
-                       and self.ac.tcp(sd).translation()[2] < HAND_Z for sd in ("left", "right"))
+            hands = (self.ac.tcp(sd).translation() for sd in ("left", "right"))
+            over = any(x > HAND_X and abs(y) < HAND_Y and z < HAND_Z for x, y, z in hands)
             if self.est.frozen and not over:
                 self.est.resync()                  # hands left the view: measure afresh
             self.est.frozen = over
@@ -65,7 +60,6 @@ class Ctx:
         try:
             while self.pkt.station.get("camera_link_down") or not ready():
                 if self.t - start >= self.vision_timeout:
-                    from control.motion import MotionFailed
                     raise MotionFailed(f"PAUSE_LIMIT: {phase} exceeded {self.vision_timeout:.0f} s")
                 if self.t - start >= CAM_TIMEOUT and self.state != "WAIT_SENSOR":
                     self.state = "WAIT_SENSOR"

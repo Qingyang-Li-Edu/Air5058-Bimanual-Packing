@@ -1,4 +1,4 @@
-"""Phase 1 gate: calibrate the item_intact criterion (PLAN_v1.md section 3.5, gate 1.3).
+"""Phase 1 gate: calibrate the item_intact criterion (PLAN.md section 3.5, gate 1.3).
 
 Drops each product from several heights onto the hard bench and onto its EPE insert (a 0.2 cm drop stands for a gentle
 set-down) and records the total contact force on the item (finger pads excluded) at every physics step. The peak after
@@ -7,7 +7,7 @@ crack.g_crack; the script prints it per case and window so the threshold can sit
 1 cm release onto EPE) and "must break" (3 cm onto the bench). The model's contact is softer than real ceramic on wood,
 so these are model units, calibrated against drop height rather than taken from fragility tables.
 
-    python -m experiments.calibrate_crack            -> table + out/v1/calibrate_crack.png
+    python -m experiments.calibrate_crack            -> table + out/v1.5/calibrate_crack.png
 """
 import os
 
@@ -89,7 +89,7 @@ def main():
     print(f"{'item':6s} {'surface':6s} {'drop':>6s}  " + "  ".join(f"{w * 1e3:5.0f}ms" for w in WINDOWS))
     for kind, surface, h, peaks in rows:
         print(f"{kind:6s} {surface:6s} {h * 100:5.1f}cm  " + "  ".join(f"{p:7.1f}" for p in peaks))
-    os.makedirs("out/v1", exist_ok=True)
+    os.makedirs("out/v1.5", exist_ok=True)
     fig, axs = plt.subplots(2, 2, figsize=(11, 7), sharex=True)
     for i, kind in enumerate(("PLATE", "VASE")):
         for k, surface in enumerate(("bench", "epe")):
@@ -109,7 +109,7 @@ def main():
                 ax.set_ylabel(f"contact force / weight ({cfg['crack']['window'] * 1e3:.0f} ms average)")
     axs[0, 0].legend(fontsize=7)
     fig.tight_layout()
-    fig.savefig("out/v1/calibrate_crack.png", dpi=110)
+    fig.savefig("out/v1.5/calibrate_crack.png", dpi=110)
 
 
 if __name__ == "__main__":

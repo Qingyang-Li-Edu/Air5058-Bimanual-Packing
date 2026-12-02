@@ -1,9 +1,10 @@
-"""Seeded uncertainty models (PLAN_v1.md section 5). Every event is logged (time + params) for the HUD and eval.
+"""Seeded uncertainty models (PLAN.md section 5). Every event is logged (time + params) for the HUD and eval.
 
 R1  where the infeed belt delivers the item: lateral offset U(+-infeed.spawn_y), yaw U(+-infeed.yaw_deg); the photo-eye
     stop adds the belt's run-out
 R2  product kind PLATE / VASE (decides carton and strategy), mass, fixed eccentric centre of mass, the crease rest
     angles the carton flaps take after being folded (board variation)
+A fault model that is switched on fires in every episode; when, where and how hard is drawn per episode.
 F1  collaborative-station collision: an operator refilling the EPE bins bumps one forearm (random arm, random
     horizontal direction, 40-80 N for 0.1-0.3 s). Onset: mostly in the pinch phase (accumulated two-pad pinch time),
     otherwise anywhere in the run. Slipping, dropping and hitting the carton are consequences of the dynamics.
@@ -38,7 +39,9 @@ def sample_episode(cfg, rng):
 class FaultModel:
     """F1 + F2 state. `step_cam` is called per rendered frame, `f1_update` per control step."""
 
-    def __init__(self, rng, enable_f1, enable_f2, f1, f2, link_rng=None):
+    def __init__(self, rng, enable_f1, enable_f2, f1, f2, link_rng=None, link_windows=("classification",)):
+        """link_windows: the camera acquisitions this episode's product goes through (only a PLATE is resurveyed while
+        it is slid to the edge); the link outage is scheduled in one of them, so it happens in every faulty episode."""
         self.rng = rng
         self.enable_f1, self.enable_f2 = enable_f1, enable_f2
         self.events = []        # (t, name, params)
@@ -61,8 +64,8 @@ class FaultModel:
         self._blackout_on = False
         self.link_until = None
         self.link_window = None
-        if enable_f2 and link_rng is not None and link_rng.random() < f2["link_outage_probability"]:
-            self.link_window = str(link_rng.choice(["classification", "resurvey"]))
+        if self.enable_f2 and link_rng is not None:
+            self.link_window = str(link_rng.choice(list(link_windows)))
             self.link_duration = float(link_rng.uniform(*f2["link_outage_duration"]))
 
     def acquire(self, t, window):

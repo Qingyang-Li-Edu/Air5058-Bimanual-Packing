@@ -91,7 +91,7 @@ class RunRecorder:
             self.rend.update_scene(w.data, camera="view")
             frame = self.hud(self.rend.render().copy())
             if due:
-                self.next_frame_t = w.data.time + 1.0 / FPS
+                self.next_frame_t += 1.0 / FPS        # fixed frame clock: video time = simulation time
                 self.video.append_data(frame)
             if changed:
                 self.last_state = status
@@ -122,7 +122,7 @@ class RunRecorder:
     # -- output ----------------------------------------------------------------------------------------------------
     def finish(self):
         self.k = self.every - 1
-        self.next_frame_t = 0.0
+        self.next_frame_t = -np.inf               # force a final frame
         self.on_tick(self.ctx)
 
     def close(self):

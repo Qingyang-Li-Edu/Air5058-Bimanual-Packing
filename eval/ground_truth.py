@@ -1,6 +1,6 @@
 """The ONLY module that reads object ground truth (scoring and error curves). Controller code never imports it.
 
-Success (PLAN_v1.md section 7) = correct_carton AND bottom_cushion_in AND item_seated AND item_intact AND
+Success (PLAN.md section 7) = correct_carton AND bottom_cushion_in AND item_seated AND item_intact AND
 top_cushion_in AND sealed AND carton_at_exit.
 """
 import numpy as np
@@ -64,6 +64,7 @@ def score(world):
         item_seated=seated, seat=sinfo, item_intact=intact, force=iinfo,
         top_cushion_in=top[1] and world.data.body(f"cushion_top{c}").xpos[2] > world.data.body(f"cushion_bottom{c}").xpos[2] + 0.05,
         sealed=world.taped,
+        robot_contact=dict(world.robot_contact, peak_N=round(world.robot_contact["peak_N"], 1)),
         carton_y=round(float(world.data.body(f"carton{c}").xpos[1]), 3))
     ok = all(info[k] for k in ("correct_carton", "bottom_cushion_in", "item_seated", "item_intact", "top_cushion_in",
                                "sealed", "carton_at_exit"))

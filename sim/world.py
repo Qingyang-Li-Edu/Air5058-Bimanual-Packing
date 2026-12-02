@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import mujoco
 import numpy as np
 
-from sim.scene_builder import HOME_Q, build, carton_dims, holder_positions, load_cfg, product_rest_z, smoothstep
+from sim.scene_builder import HOME_Q, build, carton_dims, load_cfg, product_rest_z
 from sim.uncertainty import FaultModel, apply_fault_image, sample_episode
 
 ARM_J = ["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint", "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"]
@@ -19,8 +19,6 @@ SIDES = ("left", "right")
 BELT_K = 10.0            # N s/m per contact: viscous regularisation of the belt's Coulomb traction
 TAPE_K, TAPE_D = 5.0, 0.1           # taped flaps
 CREASE_EPS = 0.05                    # rad/s, smoothing of the crease friction sign
-HOLDER_SERVO_K, HOLDER_SERVO_D = 2000.0, 8.0
-HOLDER_TRAVEL_K, HOLDER_TRAVEL_D = 500.0, 12.0
 
 
 @dataclass
@@ -48,7 +46,8 @@ class World:
         self.dt = m.opt.timestep
         fc = cfg["faults"]
         self.faults = FaultModel(np.random.default_rng(seed + 1000), f1, f2, fc["f1"], fc["f2"],
-                                 link_rng=np.random.default_rng(seed + 2000))
+                                 link_rng=np.random.default_rng(seed + 2000),
+                                 link_windows=("classification", "resurvey") if self.kind == "PLATE" else ("classification",))
         self.aid = {}
         for s in SIDES:
             self.aid[s] = [m.actuator(f"{s}/{j[:-6]}").id for j in ARM_J]
@@ -64,6 +63,12 @@ class World:
         self.pad_gids = {s: {m.geom(f"{s}/g_{p}_pad{k}").id for p in ("left", "right") for k in (1, 2)} for s in SIDES}
         self.pad_side = {g: (s, "L" if "g_left" in m.geom(g).name else "R") for s in SIDES for g in self.pad_gids[s]}
         self.belt_gid = {nm: m.geom(f"belt_{nm}").id for nm in ("infeed", "feed", "nest", "out")}
+        # robot geoms -> (side, link), for the robot collision monitor (scoring only)
+        self.robot_link = {}
+        for g in range(m.ngeom):
+            nm = m.body(m.geom_bodyid[g]).name
+            if nm.split("/")[0] in SIDES:
+                self.robot_link[g] = (nm.split("/")[0], nm.split("/")[-1])
         self.flaps = {}                 # joint name -> dict(dof, qadr, rest, rest_after, kind, carton)
         cr = cfg["cartons"]["crease"]
         for c in "AB":
@@ -78,23 +83,11 @@ class World:
         self.item_force_peak = 0.0
         self.item_force_peak_t = None
         self._tick_force = 0.0
+        self.robot_contact = dict(peak_N=0.0, t=None, pair=None)   # worst arm-arm / arm self-collision
         # cell state (PLC)
         self.belts = {"infeed": True, "feed": False, "nest": False, "out": True}
         self.active = None              # carton on the line
         self.carton_state = None        # None | feeding | pre | advancing | station
-        self.holders = False
-        self.holder_release_t = None
-        self.holder_nominal = holder_positions(cfg, "B", 0)
-        self.holder_mass = m.body_subtreemass[m.body("holder_carriage").id]
-        self.holder_carriage = m.joint("holder_travel").qposadr[0]
-        self.holder_carriage_dof = m.joint("holder_travel").dofadr[0]
-        self.holder_latches = [m.equality(f"{name}_height_latch").id for name in self.holder_nominal]
-        self.holder_servos = {name: (m.joint(name).qposadr[0], m.joint(name).dofadr[0])
-                              for name in ("holder_lower", *self.holder_nominal, "holder_minor-1_side",
-                                           "holder_minor1_side", *(f"{name}_height" for name in self.holder_nominal))}
-        self.holder_weights = {f"{name}_height": m.body(name).mass[0] * m.opt.gravity[2]
-                               for name in self.holder_nominal}
-        self.holder_weights["holder_lower"] = self.holder_mass * m.opt.gravity[2]
         self.gate_up = True
         self.taped = False
         self.sealer_done = False
@@ -129,11 +122,11 @@ class World:
         f1 = self.faults.f1_wrench()
         if f1 is not None:               # F1: the operator's hand/crate on the forearm link
             d.xfrc_applied[self.forearm_bid[self.faults.f1_side], :3] = f1
-        self._move_holders()
         self._crease_torques()
         self._belt_traction()
         mujoco.mj_step(m, d)
         self._monitor_item_force()
+        self._monitor_robot_contact()
 
     def _crease_torques(self):
         """Crease memory of the board: a flap is pulled toward its rest angle (90 deg: coplanar with its wall) with
@@ -149,55 +142,6 @@ class World:
             else:
                 tau = -cr["k"] * (th - f["rest"]) - cr["friction"] * np.tanh(om / CREASE_EPS)
             d.qfrc_applied[f["dof"]] += tau
-
-    def _move_holders(self):
-        d, line = self.data, self.cfg["line"]
-        h = line["holders"]
-        upright, retract = 0.0, 0.0
-        if self.holder_release_t is not None:
-            elapsed = d.time - self.holder_release_t
-            upright = smoothstep(min(elapsed / h["upright_s"], 1.0))
-            retract = np.clip((elapsed - h["upright_s"]) / h["retract_s"], 0.0, 1.0)
-        elif self.active is None:
-            retract = 1.0
-        for name, target in self._holder_targets(self.active or "B", retract, upright).items():
-            qadr, dof = self.holder_servos[name]
-            d.qfrc_applied[dof] = HOLDER_SERVO_K * (target - d.qpos[qadr]) - HOLDER_SERVO_D * d.qvel[dof]
-            d.qfrc_applied[dof] -= self.holder_weights.get(name, 0.0)
-        target, speed = line["feed_y"], 0.0
-        if self.holder_release_t is not None and elapsed > h["upright_s"]:
-            target = line["nest_y"]
-        elif self.active:
-            # The line-axis servo follows the carton encoder while the four stops are engaged.
-            target = d.body(f"carton{self.active}").xpos[1]
-            slide = self._carton_free(self.active).dofadr[0] + 1
-            speed = d.qvel[slide]
-        d.qfrc_applied[self.holder_carriage_dof] = (
-            HOLDER_TRAVEL_K * (target - d.qpos[self.holder_carriage])
-            + HOLDER_TRAVEL_D * (speed - d.qvel[self.holder_carriage_dof]))
-
-    def _holder_targets(self, carton, retract, upright=0.0):
-        positions = holder_positions(self.cfg, carton, 0, retract, upright)
-        # Use the common lift for the carton height and final descent. Each guide follows its own hinge arc.
-        lower = positions["holder_minor1"][2] - self.holder_nominal["holder_minor1"][2]
-        targets = {"holder_lower": lower}
-        for name, pos in positions.items():
-            side = -1 if name.endswith("-1") else 1
-            axis = 0 if "major" in name else 1
-            targets[name] = side * (pos[axis] - self.holder_nominal[name][axis])
-            targets[f"{name}_height"] = pos[2] - self.holder_nominal[name][2] - lower if upright else 0.0
-            if axis == 1:
-                targets[f"{name}_side"] = pos[0] - self.holder_nominal[name][0]
-        return targets
-
-    def _holders_clear(self):
-        if self.holder_release_t is None:
-            return False
-        h = self.cfg["line"]["holders"]
-        if self.data.time < self.holder_release_t + h["upright_s"] + h["retract_s"]:
-            return False
-        return all(abs(self.data.qpos[self.holder_servos[name][0]] - target) < h["clear_tol"]
-                   for name, target in self._holder_targets(self.active, 1.0, 1.0).items())
 
     def _belt_velocity(self, name):
         if not self.belts[name]:
@@ -266,6 +210,30 @@ class World:
         if f > self.item_force_peak:
             self.item_force_peak, self.item_force_peak_t = f, d.time
 
+    _PROXIMAL = ("base", "shoulder_link", "upper_arm_link")
+
+    def _monitor_robot_contact(self):
+        """Peak normal force of a robot collision: the two arms touching each other, or one arm touching itself
+        between non-adjacent parts (proximal links against wrist/gripper). Fingertip contact between the two hands is
+        excluded (the arms work side by side on one flap seam). Used only for scoring and the report."""
+        m, d = self.model, self.data
+        f6 = np.zeros(6)
+        rl = self.robot_link
+        for i in range(d.ncon):
+            c = d.contact[i]
+            a, b = rl.get(c.geom1), rl.get(c.geom2)
+            if a is None or b is None:
+                continue
+            if a[0] == b[0]:
+                if not ((a[1] in self._PROXIMAL) ^ (b[1] in self._PROXIMAL)) or "forearm" in a[1] + b[1]:
+                    continue
+            elif c.geom1 in self.pad_side and c.geom2 in self.pad_side:
+                continue
+            mujoco.mj_contactForce(m, d, i, f6)
+            if f6[0] > self.robot_contact["peak_N"]:
+                self.robot_contact = dict(peak_N=float(f6[0]), t=float(d.time),
+                                          pair=f"{a[0]}/{a[1]} - {b[0]}/{b[1]}")
+
     # ------------------------------------------------------------------ cell logic (PLC)
     def _item_lead_x(self):
         d, it = self.data, self.cfg["items"][self.kind]
@@ -285,13 +253,13 @@ class World:
         d.qvel[j.dofadr[0]:j.dofadr[0] + 6] = 0
         for f in self.flaps.values():
             if f["carton"] == c:
-                key = "holder_deg" if f["major"] else "minor_holder_deg"
-                d.qpos[f["qadr"]] = np.radians(self.cfg["cartons"][key])
+                d.qpos[f["qadr"]] = f["rest"]
                 d.qvel[f["dof"]] = 0
         mujoco.mj_forward(self.model, d)
 
     def _set_station_geometry(self, c):
-        """Width-adjust the side guides and place the pre-station stop and the station gate for carton type c."""
+        """Width-adjust the side guides and place the pre-station stop, the station gate and the station back stop
+        (lowered until a carton stops at the gate) for carton type c."""
         d, L = self.data, self.cfg["line"]
         G, dim = L["guide"], carton_dims(self.cfg, c)
         for sx in (-1, 1):
@@ -301,6 +269,7 @@ class World:
             b = self.model.body(nm).mocapid[0]
             d.mocap_pos[b, 1] = y + dim["iy"] / 2 + dim["t"] + G["gap"] + G["t"] / 2
             d.mocap_pos[b, 2] = L["z"] + G["height"] / 2
+        self._lower("back_stop")                         # placed behind the carton when it stops at the gate
 
     def _lower(self, name):
         L = self.cfg["line"]
@@ -309,8 +278,8 @@ class World:
     def _station(self, key, value):
         """Station requests from the cell controller: feed_carton=A|B (erector puts the carton on the line, it runs to
         the pre-station stop), carton_advance=go (pre-station stop lowers, the carton runs to the station gate),
-        holders=retracted, gate=down, nest_roller=on|off. Everything else (infeed photo-eye stop, carton arrival,
-        holders on delivery, outbound rollers, sealer) runs on its own."""
+        carton_return=go (a carton at the station runs back to the pre-station), gate=down, nest_roller=on|off.
+        Everything else (infeed photo-eye stop, carton arrival, outbound rollers, sealer) runs on its own."""
         if self.station.get(key) == value:
             return
         d, L = self.data, self.cfg["line"]
@@ -329,14 +298,8 @@ class World:
                 raise ValueError("a carton is already on the line")
             self.active = value
             self._set_station_geometry(value)
-            d.qpos[self.holder_carriage] = L["feed_y"]
-            d.qvel[self.holder_carriage_dof] = 0
-            for name, target in self._holder_targets(value, 0.0).items():
-                qadr, dof = self.holder_servos[name]
-                d.qpos[qadr], d.qvel[dof] = target, 0
             self._place_carton(value, L["x"], L["feed_y"])
             self.belts["feed"] = True
-            self.holders = True
             self.carton_state = "feeding"
         elif key == "carton_advance":
             if self.carton_state != "pre":
@@ -346,15 +309,12 @@ class World:
             self.carton_state = "advancing"
             self.station.pop("carton_return", None)
         elif key == "carton_return":
-            if self.carton_state != "station" or not self.holders or not self.gate_up:
-                raise ValueError("only a held-open carton stopped at the packing station may return")
+            if self.carton_state != "station" or not self.gate_up:
+                raise ValueError("only a carton stopped at the packing station may return")
+            self._lower("back_stop")
             self.belts["feed"] = self.belts["nest"] = True
             self.carton_state = "returning"
             self.station.pop("carton_advance", None)
-        elif key == "holders" and value == "retracted":
-            self.holders = False
-            self.holder_release_t = d.time
-            d.eq_active[self.holder_latches] = False
         elif key == "gate" and value == "down":
             self._lower("gate")
             self.gate_up = False
@@ -389,6 +349,13 @@ class World:
             if front >= face - 0.003:
                 self.belts["feed"] = self.belts["nest"] = False
                 self.carton_state = stop[2]
+                if stop[2] == "station":        # registered front and back while the hands work on it: the back stop
+                    # rises right behind the stopped carton with the side guides' clearance (a squaring clamp), so
+                    # pushing the flaps cannot slide it along the line
+                    bs = self.model.body("back_stop").mocapid[0]
+                    back = y - dim["iy"] / 2 - dim["t"]
+                    self.data.mocap_pos[bs, 1] = back - L["guide"]["lateral_gap"] - L["guide"]["t"] / 2
+                    self.data.mocap_pos[bs, 2] = L["z"] + L["guide"]["height"] / 2
                 self.faults.log(d.time, stop[1], carton=c)
         if not self.sealer_done and y >= L["sealer_y"]:
             self.sealer_done = True
@@ -413,7 +380,6 @@ class World:
                     carton_at_exit=front is not None and front >= line["exit_y"],
                     infeed_stopped=not self.belts["infeed"], carton=self.active,
                     carton_at_prestation=self.carton_state == "pre", carton_at_station=self.carton_state == "station",
-                    holders=self.holders, holders_clear=self._holders_clear(),
                     gate_up=self.gate_up, sealed=self.taped)
 
     def _reset_ready(self):
@@ -422,19 +388,7 @@ class World:
                     and self.data.time - self.faults.f1_t0 >= f1["stop_hold_s"]
                     and all(np.max(np.abs(self.data.qvel[self.arm_dofs[s]])) < f1["reset_speed_rad_s"] for s in SIDES))
 
-    # ------------------------------------------------------------------ faults
-    def pad_forces(self):
-        """Environment truth (calibration only): normal force of each gripper's pads on the item, {side: N}."""
-        m, d = self.model, self.data
-        out, f6 = {s: 0.0 for s in SIDES}, np.zeros(6)
-        for i in range(d.ncon):
-            c = d.contact[i]
-            for a, b in ((c.geom1, c.geom2), (c.geom2, c.geom1)):
-                if a in self.item_gids and b in self.pad_side:
-                    mujoco.mj_contactForce(m, d, i, f6)
-                    out[self.pad_side[b][0]] += max(f6[0], 0.0)
-        return out
-
+    # ------------------------------------------------------------------ contact truth
     def pinching(self):
         """Environment truth: grippers whose two finger pads both touch the item."""
         d = self.data
@@ -523,8 +477,8 @@ class World:
         return img
 
     # ---- checkpointing (development scripts): MuJoCo state plus the environment's own state ----
-    _PY_STATE = ("belts", "active", "carton_state", "holders", "holder_release_t", "gate_up", "taped", "sealer_done", "station", "flaps",
-                 "faults", "item_force", "item_force_peak", "item_force_peak_t", "_fwin", "_next_cam", "_tick_force", "stop_q")
+    _PY_STATE = ("belts", "active", "carton_state", "gate_up", "taped", "sealer_done", "station", "flaps",
+                 "faults", "item_force", "item_force_peak", "item_force_peak_t", "robot_contact", "_fwin", "_next_cam", "_tick_force", "stop_q")
 
     def get_state(self):
         st = np.zeros(mujoco.mj_stateSize(self.model, mujoco.mjtState.mjSTATE_INTEGRATION))
