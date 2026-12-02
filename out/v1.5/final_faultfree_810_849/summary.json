@@ -1,0 +1,17 @@
+{
+  "full": {
+    "trials": 40,
+    "success": 38,
+    "f1_triggered": 0,
+    "f2_triggered": 0,
+    "link_outages": 0,
+    "protective_stops": 0,
+    "protective_resets": 0,
+    "grasp_recoveries": 0,
+    "recovery_attempts": 0,
+    "recoveries": 0,
+    "recovery_rate": null,
+    "waits": 0,
+    "resumed": 0
+  }
+}

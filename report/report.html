@@ -2,7 +2,7 @@
 <html><head><meta charset="utf-8"><style>
 @page { size: A4; margin: 16mm 15mm 17mm 15mm; }
 p { margin: 3pt 0 6pt; }
-body { font-family: STSong-Light, sans-serif; font-size: 9.5pt; line-height: 1.32; color: #222; }
+body { font-family: "PingFang SC", "Songti SC", STSong-Light, sans-serif; font-size: 9.5pt; line-height: 1.32; color: #222; }
 h1 { -pdf-keep-with-next: true; font-size: 19pt; border-bottom: 2px solid #333; padding-bottom: 4px; }
 h2 { -pdf-keep-with-next: true; font-size: 14pt; margin-top: 12px; border-bottom: 1px solid #aaa; padding-bottom: 2px; }
 h3 { -pdf-keep-with-next: true; font-size: 11pt; margin-top: 8px; }
@@ -11,35 +11,168 @@ th, td { border: 1px solid #999; padding: 3px 5px; vertical-align: top; }
 th { background: #eee; }
 code { font-family: DejaVu Sans Mono, monospace; font-size: 8pt; }
 img { width: 470pt; }
-</style></head><body><h1>AIR 5058 v1.0 双臂包装单元</h1>
+li { margin: 2pt 0; }
+</style></head><body><h1>AIR 5058 v1.5 双臂易碎品装箱单元</h1>
 
-<p>冻结版本 <code>freeze-v1.0</code> 对应提交 <code>386c08e3f9304c194072630097f76106a7dff78d</code>。本报告的主结果只使用最终号段 700-749。仿真为 MuJoCo 4.0.1，控制对象为两台 UR5e 和 Robotiq 2F-85。</p>
+<p>冻结版本为 <code>freeze-v1.5</code>，对应提交 <code>3670a292edd7f72a48509ab4f8826a983adf6314</code>。本报告的主结果只来自冻结后一次性运行的种子 800-849，运行后没有再修改代码或参数。仿真器为 MuJoCo 4.0.1，Python 3.13；机器人为两台 UR5e，各配一只 Robotiq 2F-85 夹爪。</p>
 
 <h2>目录</h2>
 
 <ol>
-<li>冻结范围与方法</li>
-<li>最终主结果</li>
-<li>消融结果</li>
-<li>失败模式</li>
-<li>开发阶段修复</li>
-<li>模型简化与接触口径</li>
+<li>任务与工位</li>
+<li>随机性与故障模型</li>
+<li>感知、规划与控制</li>
+<li>实验方法</li>
+<li>最终结果</li>
+<li>消融实验</li>
+<li>误差演化、3D 轨迹与关键帧</li>
+<li>失败案例</li>
+<li>开发过程中的主要修复</li>
+<li>模型简化与局限</li>
 <li>复现与产物</li>
 </ol>
 
-<h2>1. 冻结范围与方法</h2>
+<h2>1. 任务与工位</h2>
 
-<p>控制器只接收 <code>SensorPacket</code>、关节和夹爪编码器、腕部 F/T 以及 PLC 状态。<code>perception/</code>、<code>control/</code> 和 <code>fsm/</code> 不读取 MuJoCo 真值。真值只用于 <code>eval/</code> 评分和 <code>viz/</code> 产物。</p>
+<p>工位把釉面盘子（PLATE，装 A 箱）或陶瓷花瓶（VASE，装 B 箱）装入带 EPE 缓冲垫的瓦楞纸箱，折好顶盖后交给压条和封箱机。物品由入料带送到桌面，品类由相机识别。两台 UR5e 的基座位于 (-0.22, ±0.25, -0.08) m，左臂在 +y 侧、右臂在 -y 侧，纸箱沿 +y 方向流经预工位（y=-0.55）、装箱工位（y=0）、压条（y=0.36-0.72）和封箱机（y=0.65）。</p>
 
-<p>通过条件包括箱型正确、双垫与物品就位、物品完整、纸箱封闭并到达出口。</p>
+<table>
+<thead>
+<tr>
+  <th>步骤</th>
+  <th>内容（执行臂）</th>
+  <th>结束条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>1</td>
+  <td>空箱停在预工位，放底部缓冲垫（右臂）</td>
+  <td>垫子到位，F/T 卸载</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td>PLATE：两手推盘到桌沿，夹边竖起；VASE：左手抓颈，右手侧抵瓶腹（双臂）</td>
+  <td>物品离桌，F/T 确认载荷</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td>物品竖直放入底垫插槽或凹槽，触底后松手（双臂）</td>
+  <td>触底力到阈值，视觉复核座位</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td>放顶部缓冲垫，VASE 按 RGB-D 瓶口位置对孔（左臂）</td>
+  <td>下放到位，阻力未超限</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td>两片短盖左右手先后各折一片，再两手同折大盖（双臂）</td>
+  <td>两手到接缝，接缝力 &lt; 12 N</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td>两手压住接缝随线前进，交给压条与封箱机（双臂）</td>
+  <td>封箱、出站</td>
+</tr>
+</tbody>
+</table>
 
-<p>载荷按 10 ms 平滑窗口记录，以物品重量归一化为 g。裂纹门限为 7.0 g。</p>
+<p>成功条件：箱型正确，两片缓冲垫和物品就位，物品完整（10 ms 平滑接触力折算的冲击小于 7.0 g），纸箱封合并到达出口。</p>
 
-<p>区间使用 Wilson 95% 二项区间。700-709 是同一批种子的配对消融，品类为 6 个 PLATE 和 4 个 VASE。710-749 是无故障留出集，品类为 22 个 PLATE 和 18 个 VASE。500-549 用于定位侧抵卸载误报、顶垫干涉及入料问题。600-649 用于定位滑边超载与交接超时。两组均属历史诊断样本，采用的版本在撑盖导条直接收回后出现盖板自合，且早于 Step 6 让道修复。</p>
+<p>顶盖的处理方式与真实开箱机一致：开箱机把顶盖预折到 110°，盖板靠折痕记忆保持张开，从上线到 Step 5 只有两只手会动它。折痕是半塑性模型（刚度 0.15 N m/rad，折过 15° 后屈服，回弹角降到 15-35°）。纸箱到站后，挡停与后挡块从前后两端夹住纸箱，相当于工位的定位夹具。</p>
 
-<h2>2. 最终主结果</h2>
+<h2>2. 随机性与故障模型</h2>
 
-<h3>2.1 无故障留出 710-749</h3>
+<table>
+<thead>
+<tr>
+  <th>类别</th>
+  <th>内容</th>
+  <th>不处理的后果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>R1 随机初始</td>
+  <td>物品停位 x、y 随机，PLATE 偏航 ±12°</td>
+  <td>固定动作压偏、夹偏</td>
+</tr>
+<tr>
+  <td>R2 随机初始</td>
+  <td>固定偏心质心随机；品类随机</td>
+  <td>推边偏航、倾覆力矩变化；箱型选错</td>
+</tr>
+<tr>
+  <td>F1 运行故障</td>
+  <td>持物阶段随机时刻，一侧前臂受 40-80 N、0.1-0.3 s 撞击，触发保护停机（该臂刚度降到 60% 并锁定，PLC 待推力结束、关节静止后才允许复位）</td>
+  <td>停在原地；复位后不复核，物品可能已脱手或偏位</td>
+</tr>
+<tr>
+  <td>F2 运行故障</td>
+  <td>相机按标定的 Gilbert-Elliott 过程丢包、抖动；识别期（PLATE 还有推边复测）安排一次 1.5-3.5 s 链路中断</td>
+  <td>用旧画面或坏帧定位错误；断线时继续动作会撞物品</td>
+</tr>
+</tbody>
+</table>
+
+<p>故障分组：无故障组不触发 F1、F2。带故障组每个回合都触发 F1 和 F2，触发时刻、手臂、力的大小和方向、断线窗口与时长按种子随机。这样每次配对消融都真实经历故障，差距不会被未触发的回合冲淡。</p>
+
+<h2>3. 感知、规划与控制</h2>
+
+<p><strong>隔离。</strong> 控制器只接收相机 RGB-D 图像、关节与夹爪编码器、腕部 F/T 和 PLC 状态。<code>perception/</code>、<code>control/</code>、<code>fsm/</code> 不读取 MuJoCo 真值；真值只用于 <code>eval/</code> 评分和 <code>viz/</code> 绘图。</p>
+
+<p><strong>感知。</strong> 俯视 RGB-D 估计物品位姿与品类；滤波器做门控和多帧投票，丢弃离群帧；链路中断超过 1 s 时状态机进入 WAIT_SENSOR，双臂暂停，恢复后必须取得新估计才继续。Step 3 和 Step 4 用深度图复核物品座位和瓶口位置。</p>
+
+<p><strong>规划。</strong> 微分 IK（mink）带两臂之间和同臂非相邻连杆的碰撞约束。关节空间路径逐段检查碰撞；直接路径不通时，手先竖直抬起，再按自下而上解出、逐段检查的关节路点下降。控制器每拍还按机器人自身运动学检查新指令：若使两臂或自身间隙低于 2 mm 并继续缩小，就冻结造成问题的那只臂。</p>
+
+<p><strong>控制。</strong> 推边、侧抵、折盖、压盖都用导纳控制：指尖沿接触法向随力调整位置，力大则退让。折盖推力由折痕模型推导，A 箱 6.3 N、B 箱 5.9 N；短盖折到位后保压 1.5 s，让折痕屈服定型。</p>
+
+<p><strong>状态机与恢复。</strong> 保护停机后，状态机等 PLC 复位、同步设定点，再按中断的步骤选择恢复：物品仍在手中就原地继续或放回桌面；物品在箱内就视觉复核座位；PLATE 竖起中被打断时，PLC 把纸箱退回预工位，盘子放回桌面重抓。无法确认安全时中止（TaskAbort），不冒险继续。</p>
+
+<p><strong>双臂协同的关键点。</strong></p>
+
+<ul>
+<li>Step 2 PLATE：两手同步推盘、同时夹边竖起，盘子在两手之间是刚体，用同一时间基的笛卡尔路径。</li>
+<li>Step 2-3 VASE：一手抓颈、一手侧抵，到箱口上方再撤侧抵手，颈部手单独竖直下放。</li>
+<li>Step 5：两片大盖必须两手同时折，大盖手位沿箱长取 0.30（A）/0.40（B），保证两臂同时可行且不相碰。</li>
+<li>Step 6：先到交接线的手松开后，一边抬升一边按跟随指令向下游同步移动，保持两手间距，直到另一只手也交出。</li>
+</ul>
+
+<h2>4. 实验方法</h2>
+
+<table>
+<thead>
+<tr>
+  <th>种子段</th>
+  <th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>0-99</td>
+  <td>开发与调参（带故障组设定）</td>
+</tr>
+<tr>
+  <td>500-549、600-649、700-749</td>
+  <td>旧版本已曝光，只做诊断，不报告</td>
+</tr>
+<tr>
+  <td>800-809</td>
+  <td>冻结后：带故障组，同一种子跑完整系统与三种消融</td>
+</tr>
+<tr>
+  <td>810-849</td>
+  <td>冻结后：无故障留出</td>
+</tr>
+</tbody>
+</table>
+
+<p>冻结前最后一轮开发回归（0-99，每回合 F1+F2）为 96/100，臂间接触 0 次。区间为 Wilson 95% 二项区间。评分另有仅供统计的机器人接触监测：记录两臂之间及同臂近端对远端连杆的接触力。</p>
+
+<h2>5. 最终结果</h2>
+
+<h3>5.1 带故障组 800-809（完整系统）</h3>
 
 <table>
 <thead>
@@ -54,72 +187,72 @@ img { width: 470pt; }
 <tbody>
 <tr>
   <td>PLATE</td>
-  <td style="text-align:right;">20</td>
+  <td style="text-align:right;">6</td>
+  <td style="text-align:right;">7</td>
+  <td style="text-align:right;">85.7%</td>
+  <td style="text-align:right;">48.7%-97.4%</td>
+</tr>
+<tr>
+  <td>VASE</td>
+  <td style="text-align:right;">3</td>
+  <td style="text-align:right;">3</td>
+  <td style="text-align:right;">100.0%</td>
+  <td style="text-align:right;">43.8%-100.0%</td>
+</tr>
+<tr>
+  <td>合计</td>
+  <td style="text-align:right;">9</td>
+  <td style="text-align:right;">10</td>
+  <td style="text-align:right;">90.0%</td>
+  <td style="text-align:right;">59.6%-98.2%</td>
+</tr>
+</tbody>
+</table>
+
+<p>10 个回合的 F1、F2 和链路中断全部触发；保护停机 10 次、复位 10 次；物理重抓 6 次；恢复尝试 17 次，全部成功；视觉等待 10 次，全部恢复。唯一失败为 PLATE 804（见 8.1）。臂间接触 &gt;5 N 的回合为 0。成功回合中位仿真时长 289 s。</p>
+
+<h3>5.2 无故障留出 810-849</h3>
+
+<table>
+<thead>
+<tr>
+  <th>品类</th>
+  <th style="text-align:right;">通过</th>
+  <th style="text-align:right;">总数</th>
+  <th style="text-align:right;">成功率</th>
+  <th style="text-align:right;">Wilson 95% 区间</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>PLATE</td>
   <td style="text-align:right;">22</td>
-  <td style="text-align:right;">90.9%</td>
-  <td style="text-align:right;">72.2%-97.5%</td>
+  <td style="text-align:right;">23</td>
+  <td style="text-align:right;">95.7%</td>
+  <td style="text-align:right;">79.0%-99.2%</td>
 </tr>
 <tr>
   <td>VASE</td>
+  <td style="text-align:right;">16</td>
   <td style="text-align:right;">17</td>
-  <td style="text-align:right;">18</td>
-  <td style="text-align:right;">94.4%</td>
-  <td style="text-align:right;">74.2%-99.0%</td>
+  <td style="text-align:right;">94.1%</td>
+  <td style="text-align:right;">73.0%-99.0%</td>
 </tr>
 <tr>
   <td>合计</td>
-  <td style="text-align:right;">37</td>
+  <td style="text-align:right;">38</td>
   <td style="text-align:right;">40</td>
-  <td style="text-align:right;">92.5%</td>
-  <td style="text-align:right;">80.1%-97.4%</td>
+  <td style="text-align:right;">95.0%</td>
+  <td style="text-align:right;">83.5%-98.6%</td>
 </tr>
 </tbody>
 </table>
 
-<p>完整产物为 <code>out/v1/final_faultfree_710_749/summary.json</code>、<code>full/seed_*/result.json</code>、<code>run.npz</code>、<code>run_events.json</code>、三张图和关键帧。日志为 <code>out/v1/final_faultfree_710_749/run.log</code>。</p>
+<p>失败为 PLATE 811 与 VASE 815（见 8.2、8.3），两例物品均完好。最高冲击 PLATE 6.62 g、VASE 4.17 g，23 个 PLATE 中 3 个 ≥ 6 g。臂间接触 &gt;5 N 的回合为 0。成功回合中位仿真时长 284 s。</p>
 
-<h3>2.2 700-709 完整系统</h3>
+<h2>6. 消融实验</h2>
 
-<table>
-<thead>
-<tr>
-  <th>品类</th>
-  <th style="text-align:right;">通过</th>
-  <th style="text-align:right;">总数</th>
-  <th style="text-align:right;">成功率</th>
-  <th style="text-align:right;">Wilson 95% 区间</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-  <td>PLATE</td>
-  <td style="text-align:right;">6</td>
-  <td style="text-align:right;">6</td>
-  <td style="text-align:right;">100.0%</td>
-  <td style="text-align:right;">61.0%-100.0%</td>
-</tr>
-<tr>
-  <td>VASE</td>
-  <td style="text-align:right;">4</td>
-  <td style="text-align:right;">4</td>
-  <td style="text-align:right;">100.0%</td>
-  <td style="text-align:right;">51.0%-100.0%</td>
-</tr>
-<tr>
-  <td>合计</td>
-  <td style="text-align:right;">10</td>
-  <td style="text-align:right;">10</td>
-  <td style="text-align:right;">100.0%</td>
-  <td style="text-align:right;">72.2%-100.0%</td>
-</tr>
-</tbody>
-</table>
-
-<p>该组 F1/F2 全开，最高整链峰值为 6.38 g。带故障组的四种模式和 40 份 HUD 视频位于 <code>out/v1/final_faults_700_709/</code>。</p>
-
-<h2>3. 消融结果</h2>
-
-<p>各单元格为通过数和 Wilson 95% 区间。</p>
+<p>同一组种子 800-809，F1、F2 每回合触发。</p>
 
 <table>
 <thead>
@@ -133,82 +266,104 @@ img { width: 470pt; }
 <tbody>
 <tr>
   <td>完整系统</td>
-  <td>6/6（61.0%-100%）</td>
-  <td>4/4（51.0%-100%）</td>
-  <td>10/10（72.2%-100%）</td>
+  <td>6/7</td>
+  <td>3/3</td>
+  <td>9/10（59.6%-98.2%）</td>
 </tr>
 <tr>
   <td>关闭恢复</td>
-  <td>0/6（0%-39.0%）</td>
-  <td>0/4（0%-49.0%）</td>
+  <td>0/7</td>
+  <td>0/3</td>
   <td>0/10（0%-27.8%）</td>
 </tr>
 <tr>
   <td>关闭滤波</td>
-  <td>6/6（61.0%-100%）</td>
-  <td>4/4（51.0%-100%）</td>
-  <td>10/10（72.2%-100%）</td>
+  <td>5/7</td>
+  <td>3/3</td>
+  <td>8/10（49.0%-94.3%）</td>
 </tr>
 <tr>
   <td>关闭导纳</td>
-  <td>1/6（3.0%-56.4%）</td>
-  <td>0/4（0%-49.0%）</td>
-  <td>1/10（1.8%-40.4%）</td>
+  <td>0/7</td>
+  <td>0/3</td>
+  <td>0/10（0%-27.8%）</td>
 </tr>
 </tbody>
 </table>
 
-<p>在最终 700-709 组中，关闭滤波仍为 10/10，滤波贡献没有在这 10 个最终种子上显现。开发阶段停带 F2 标定中，原始帧定位误差超过 10 mm 的比例从 4.2% 降至滤波后的 0%，最大误差从 74.2 mm 降至 7.7 mm。数据来源见 <a href="../out/v1/calibrate_f2.txt">F2 标定日志</a>。</p>
+<p><img src="figs/fig_ablation.png" alt="配对消融" /></p>
 
-<p>完整系统完成 10 次保护停机复位、5 次物理重抓和 4 次视觉等待恢复。关闭恢复组在保护停机或视觉采集超时后中止。关闭导纳组保留了滑边和 VASE 侧抵建立失败，未放宽任何安全门。</p>
+<ul>
+<li><strong>关闭恢复</strong>：10 例都在第一次相机断线超过 1 s 时中止（识别阶段 7 例，推边复测 3 例），没有机会遇到 F1。这说明 F2 的断线本身就足以让不处理的系统失败。</li>
+<li><strong>关闭导纳</strong>：7 个 PLATE 都在推边阶段手指从盘面滑脱，规定轮数内推不到桌沿；3 个 VASE 侧抵手在 6 s 内建立不了接触。导纳是推边和侧抵这类接触任务成立的前提。</li>
+<li><strong>关闭滤波</strong>：与完整系统只差 1 例。PLATE 801 在 F1 撞击后 0.18 s 冲击达 7.49 g（完整系统在同一次撞击下为 6.94 g，刚好低于门限）；PLATE 804 在恢复后的座位复核未通过。滤波的贡献在 10 个种子上不显著。开发阶段停带标定中，原始帧定位误差最大 74.2 mm、超过 10 mm 的帧占 4.2%，滤波后分别为 7.7 mm 和 0%（<a href="../out/v1.5/calibrate_f2.txt">F2 标定日志</a>）。</li>
+</ul>
 
-<h2>4. 失败模式</h2>
+<h2>7. 误差演化、3D 轨迹与关键帧</h2>
 
-<h3>4.1 PLATE 滑边超载</h3>
+<p>下图为带故障组 VASE 803：开局相机断线（点线），54.1 s 右前臂受撞后保护停机（虚线），花瓶放回桌面、重新定位并重抓，随后完成 Step 3-6。子图依次为机器人-目标位置误差、姿态误差、物品估计误差、腕部力和物品接触力。</p>
 
-<p>710 和 747 的滑边峰值分别为 7.42 g 和 7.55 g，导致物品完整性失败。两例仍完成后续封箱动作。图中统计了 710-749 的 22 个 PLATE，从首次滑边轮次到相机复核确认盘子就位于桌沿期间的峰值。其中 9/22 达到或超过 6 g，740 为 6.98 g，接近 <code>g_crack</code> 但未越过门限。22 个 PLATE 均完成封箱出站。</p>
+<p><img src="figs/vase803_errors.png" alt="VASE 803 误差演化" /></p>
 
-<p><img src="figs/final_plate_slide_distribution.png" alt="710-749 PLATE 滑边峰值分布" /></p>
+<p><img src="figs/vase803_traj3d.png" alt="VASE 803 末端 3D 轨迹" /></p>
 
-<h3>4.2 VASE 728 的视觉安全中止</h3>
+<p><img src="figs/vase803_keyframes.png" alt="VASE 803 关键帧" /></p>
 
-<p>VASE 728 在 Step 4 的 RGB-D 复核中发现瓶口相对顶垫孔偏移 8.45 mm，超出安全间隙，状态机执行安全中止。峰值为 2.12 g，物品保持完好。该案例属于视觉几何复核失败，和压碎或碰撞损坏分开统计。</p>
+<p>PLATE 801（推边复测时断线，推边中受撞后原地继续）的同类图见 <code>report/figs/plate801_*.png</code>。</p>
 
-<h3>4.3 VASE 506 的 F1 物理冲击</h3>
+<h2>8. 失败案例</h2>
 
-<p>历史诊断样本 VASE 506 在 42.402 s 遭遇左前臂 F1 碰撞，42.580 s 物品接触力达到 8.62 g，物品完整性失败。该案例保留为 40-80 N F1 物理冲击边界，不混入最终 700-749 成绩，也不针对它调参。</p>
+<h3>8.1 PLATE 804：受撞恢复后重新推边超载（带故障组）</h3>
 
-<h3>4.4 开发阶段 Step 6 交接阻挡</h3>
+<p>盘子刚抬离桌面、开始竖起时（132.5 s），F1 撞击右前臂。恢复流程按设计把盘子放回桌面重抓，重新推边时接触峰值 7.06 g（175.07 s），超过 7.0 g 门限 0.06 g，物品完整性判为失败；该例其余流程完成，封箱出站。推边是本任务里冲击最大的环节：无故障组 PLATE 最高 6.62 g，冻结前开发集 PLATE 56 也是推边超载（7.9 g）。这是恢复后重复一段高冲击动作的代价，冻结后未调整。</p>
 
-<p>VASE 3 的逐 20 ms 轨迹显示，先松开的左爪抬升后停在右腕通道旁。170.362 s 时左爪底座和右腕碰撞几何最小间隙为 -1.76 mm，右手最终停在 y=207.85 mm，距 223 mm 触发线 15.15 mm。修复后，先松手的一侧完成竖直抬升便继续退向安全位。指定 30 例 VASE 开发对照中，Step 6 通过率从 28/30 升至 30/30，交接超时从 1 次降至 0 次。诊断见 <code>out/v1/step6_handoff/trace_constraints.log</code>，逐例对比见 <code>out/v1/step6_handoff/comparison.md</code>。</p>
+<h3>8.2 PLATE 811：大盖接缝力超限，安全中止（无故障组）</h3>
 
-<h3>4.5 开发阶段 VASE 7 顶垫失败</h3>
+<p>Step 5 结束时右手接缝反力 13.1 N，超过 12 N 检查阈值，状态机判定大盖未到交接位而中止，盘子完好。推断是右侧大盖折痕的随机回弹角偏大，反顶手指；阈值保持不变，让系统宁可停下也不在接缝未合时压盖出站。</p>
 
-<p>带故障开发组 VASE 7 在 Step 4 顶垫放置阶段未达到释放位姿，阻力达到 2.6 N 后中止。该失败在撑盖版和 Step 6 修复版均保留，未修复，未进入最终 700-749 主结果。</p>
+<h3>8.3 VASE 815：花瓶未立稳，瓶口检测失败（无故障组）</h3>
 
-<h2>5. 开发阶段修复</h2>
+<p>下放途中侧抵手连续 5 次失去接触并补接触；花瓶触底后倾斜（评分记录：未直立，座位偏 25 mm、高 38 mm）。Step 4 的 RGB-D 找不到瓶口几何，状态机中止，花瓶完好但未装箱。演示视频收录了该例的重放；用冻结代码重跑，结果与批次记录逐项一致（同为 93.382 s 中止、4.17 g）。</p>
 
-<h3>5.1 撑盖扶正与运输锁</h3>
+<h3>8.4 开发集中保留的失败</h3>
 
-<p>前一版本的导条直接横移收回，折痕扭簧独自把盖板从约 150° 拉回到约 85°。修复后导条先沿盖板铰链圆弧扶正至约 92°，再抬过盖尖、横移并下降。运输段用相对高度关节锁保持四根导条与共用升降架一致，避免 A 箱在进料皮带和工位滚筒接缝处卡滞。A/B HOME 探针最大角速度为 79.984/79.571°/s，低于 120°/s，扶正段持续保持导条接触。</p>
+<p>冻结前 0-99 的 4 例失败均发生在 F1 之后的恢复路径，保留为失败案例而未针对性修改：VASE 28 恢复时放回箱中但不直立；PLATE 68 恢复后座位复核失败；PLATE 56 推边 7.9 g；VASE 84 恢复后花瓶偏心，顶垫下放受阻 2.7 N 后中止。</p>
 
-<h3>5.2 Step 6 让道</h3>
+<h2>9. 开发过程中的主要修复</h2>
 
-<p>VASE 3 的失败由左爪底座阻挡右腕通道引起。修复让先松手的一侧完成抬升后继续退向安全位，再让另一侧到达原交接线。开发 0-9 无故障组从 9/10 升至 10/10，带故障组维持 9/10。20 个 PLATE 开发回归全部完成进站和 Step 6，整链通过 19/20，唯一失败为已知滑边超载。</p>
+<p>以下修复都在开发种子 0-99 上定位和验证，按物理原因做成两种箱型、两只手通用的规则。</p>
 
-<h3>5.3 侧抵与顶垫</h3>
+<ol>
+<li><strong>只由机械臂动盖板。</strong> 早期版本用撑盖导条把盖板撑开，导条收回时盖板会自己动，不符合真实工位；改为开箱机预折 110°。</li>
+<li><strong>工位定位夹具。</strong> 去掉导条后，手推盖板会把纸箱沿线推动 12 mm 以上；纸箱到站后在其后沿升起后挡块。</li>
+<li><strong>双臂间距。</strong> 两手按 ±iy/4 同时折大盖时，离线配对扫描显示窄箱上方没有两臂同时无碰撞的解，第 2 轮回归 96 例出现约 500 N 的臂间碰撞。改为沿箱长 0.30/0.40 的手位、右手进入倾角 45°、短盖先后折，并加入指令间隙守卫，臂间碰撞降到 0。</li>
+<li><strong>折盖力与定型。</strong> 固定 4 N 只能把短盖推到 17°，达不到 15° 屈服所需的形变，松手即回弹；改为由折痕模型推导推力，并保压 1.5 s。</li>
+<li><strong>Step 6 交接僵持。</strong> 左手松开后原地抬升，右手随纸箱前进时右腕迎面接近左腕，守卫冻结两臂直至超时；改为先松手的手保持压盖队形同步前移。</li>
+<li><strong>恢复时纸箱撞手。</strong> 原流程在盘子竖起开始时就叫纸箱，F1 打断竖起后，低处的夹爪挡在纸箱路上；改为竖起完成后再叫纸箱。</li>
+<li><strong>起步冲击。</strong> A 箱的跟随提前量在传送带启动时一步加上，偶发 8 g 冲击；改为 2 s 平滑加入。</li>
+</ol>
 
-<p>此前侧抵修复针对无故障卸载误报，增加低力持续窗口和受限补接触。顶垫修复使用瓶口 RGB-D 位置和孔位余量对齐，最后 30 mm 限速并在阻力超限时退回。重测的 VASE 500、508、509 和 PLATE 522、537 均完成封箱出站且物品完整，峰值分别为 2.89、3.11、3.30、4.96 和 4.64 g。三例 VASE 开启 F1/F2，两例 PLATE 关闭 F1/F2。</p>
+<p>开发回归成功率依次为 88 → 75 → 72 → 90 → 95 → 96（每回合 F1+F2）。第 2-3 轮下降来自新增的碰撞监测与守卫暴露出原先被忽略的臂间碰撞。逐轮数据见 <code>PROGRESS.md</code>。</p>
 
-<h2>6. 模型简化与接触口径</h2>
+<h2>10. 模型简化与局限</h2>
 
-<p>折痕记忆扭簧比真实纸箱偏强，扶正段由物理导条控制盖板回位，盖板在约 92° 时脱离导条。仿真纸箱和盖板是刚体加铰链记忆模型，不代表柔性纸板的全部变形。</p>
+<ul>
+<li>纸箱为刚体板加铰链折痕模型，不包含纸板弯曲；折痕参数为合理估计，未对实物标定。</li>
+<li>物品破损用 10 ms 平滑接触力折算的 g 值判定，门限 7.0 g 由跌落标定（<a href="../out/v1.5/calibrate_crack.txt">标定日志</a>）；推边与受撞的冲击已接近门限，是当前最主要的风险。</li>
+<li>F1 的保护停机与复位是简化模型，增益和时序为仿真设定。</li>
+<li>带故障组只有 10 个种子，区间很宽；消融的配对差距（0/10 对 9/10）比绝对成功率更有说服力。</li>
+<li>只在 macOS arm64 上测试。</li>
+</ul>
 
-<p>零接触指标的统计范围为机械臂及夹爪与导轨、封箱机、线端和撑盖机构的接触。臂间接触另行记录。历史 PLATE 6 补放中，右腕曾接触左爪底座和左爪连杆。开发日志记录了这两对接触。</p>
+<h2>11. 复现与产物</h2>
 
-<h2>7. 复现与产物</h2>
+<p>安装、Ruff、pytest 和单例演示的命令及耗时见 <a href="../README.md">README.md</a>。最终批次命令：</p>
 
-<p>复现环境为 macOS arm64 和 conda Python 3.13.18。安装、Ruff、pytest 与开发种子 0 演示的命令和耗时见 <a href="../README.md">README.md</a>。单例通过整链评分，峰值 4.14 g。</p>
+<div class="codehilite">
+<pre><span></span><code>python<span class="w"> </span>experiments/run_batch.py<span class="w"> </span>--start<span class="w"> </span><span class="m">800</span><span class="w"> </span>--n<span class="w"> </span><span class="m">10</span><span class="w"> </span>--compare<span class="w"> </span>--video<span class="w"> </span>--workers<span class="w"> </span><span class="m">6</span><span class="w"> </span>--out<span class="w"> </span>out/v1.5/final_faults_800_809
+python<span class="w"> </span>experiments/run_batch.py<span class="w"> </span>--start<span class="w"> </span><span class="m">810</span><span class="w"> </span>--n<span class="w"> </span><span class="m">40</span><span class="w"> </span>--no-f1<span class="w"> </span>--no-f2<span class="w"> </span>--workers<span class="w"> </span><span class="m">6</span><span class="w"> </span>--out<span class="w"> </span>out/v1.5/final_faultfree_810_849
+</code></pre>
+</div>
 
-<p>交付物包括本报告、PDF、最终 MP4、两组 <code>summary.json</code> 和汇总图。逐例 NPZ、事件、关键帧、HUD 源录像及运行日志保留在本地 <code>out/</code>。</p>
+<p>仓库保留两组 <code>summary.json</code>、消融图和本报告的图。逐例 JSON、NPZ、事件、关键帧和 HUD 录像保留在本地 <code>out/v1.5/</code>。演示视频 <code>report/AIR5058_demo_video.mp4</code> 由 <code>report/make_video.py</code> 从带故障组的 HUD 录像和 VASE 815 的重放剪辑而成。</p>
 </body></html>

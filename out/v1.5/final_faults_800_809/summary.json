@@ -1,0 +1,62 @@
+{
+  "full": {
+    "trials": 10,
+    "success": 9,
+    "f1_triggered": 10,
+    "f2_triggered": 10,
+    "link_outages": 10,
+    "protective_stops": 10,
+    "protective_resets": 10,
+    "grasp_recoveries": 6,
+    "recovery_attempts": 17,
+    "recoveries": 17,
+    "recovery_rate": 1.0,
+    "waits": 10,
+    "resumed": 10
+  },
+  "no-recovery": {
+    "trials": 10,
+    "success": 0,
+    "f1_triggered": 0,
+    "f2_triggered": 10,
+    "link_outages": 10,
+    "protective_stops": 0,
+    "protective_resets": 0,
+    "grasp_recoveries": 0,
+    "recovery_attempts": 0,
+    "recoveries": 0,
+    "recovery_rate": null,
+    "waits": 0,
+    "resumed": 0
+  },
+  "nofilter": {
+    "trials": 10,
+    "success": 8,
+    "f1_triggered": 10,
+    "f2_triggered": 10,
+    "link_outages": 10,
+    "protective_stops": 10,
+    "protective_resets": 10,
+    "grasp_recoveries": 6,
+    "recovery_attempts": 17,
+    "recoveries": 16,
+    "recovery_rate": 0.9411764705882353,
+    "waits": 10,
+    "resumed": 10
+  },
+  "noadm": {
+    "trials": 10,
+    "success": 0,
+    "f1_triggered": 4,
+    "f2_triggered": 10,
+    "link_outages": 10,
+    "protective_stops": 4,
+    "protective_resets": 4,
+    "grasp_recoveries": 0,
+    "recovery_attempts": 10,
+    "recoveries": 4,
+    "recovery_rate": 0.4,
+    "waits": 10,
+    "resumed": 10
+  }
+}

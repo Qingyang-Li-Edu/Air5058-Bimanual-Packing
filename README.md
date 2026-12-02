@@ -1,6 +1,6 @@
 # AIR 5058 v1.5 dual-arm packing cell
 
-Two UR5e arms with Robotiq 2F-85 grippers pack glazed plates and ceramic vases in MuJoCo. The v1.5 controller classifies the stopped item, places cushions, inserts the item, folds the carton flaps, and transfers the carton through the sealer to the exit rollers. The controller uses camera images, joint and gripper encoders, wrist force/torque and PLC status. The carton erector pre-breaks the top flaps to 110°; they stay open by crease memory and only the arms move them. The final evaluation will use a frozen `freeze-v1.5` commit (not yet frozen).
+Two UR5e arms with Robotiq 2F-85 grippers pack glazed plates and ceramic vases in MuJoCo. The v1.5 controller classifies the stopped item, places cushions, inserts the item, folds the carton flaps, and transfers the carton through the sealer to the exit rollers. The controller uses camera images, joint and gripper encoders, wrist force/torque and PLC status. The carton erector pre-breaks the top flaps to 110°; they stay open by crease memory and only the arms move them. The final evaluation used the frozen `freeze-v1.5` commit (`3670a29`).
 
 ## Setup
 
@@ -38,21 +38,45 @@ The stopped-belt calibration measured the same 2.16 mm median PLATE position err
 
 ## Measured reproduction
 
-To be re-measured on the frozen v1.5 commit in a clean environment.
+Measured on 2026-12-03 on macOS arm64 (Apple silicon), fresh conda env, Python 3.13.18, frozen v1.5 code:
+
+| Step | Wall time | Result |
+|---|---:|---|
+| `conda create` | 9 s | ok |
+| `pip install -r requirements.txt` | 11 s | ok (wheels came from the local pip cache; a cold install also downloads them) |
+| `ruff check .` | 1 s | all checks passed |
+| `pytest tests -q` | 47 s | 28 passed |
+| `main.py --seed 0 --f1 --f2` | 146 s | VASE packed and sealed, 229 s simulated, peak 2.02 g, one protective stop and one regrasp |
+
+A full 100-episode batch takes about 50 min with 6 workers on the same machine.
+
+## Final results (frozen, seeds 800–849)
+
+| Set | Result |
+|---|---|
+| 800–809, F1 + F2 every episode, full system | 9/10 (PLATE 6/7, VASE 3/3) |
+| same seeds, `--no-recovery` | 0/10 |
+| same seeds, `--ablate nofilter` | 8/10 |
+| same seeds, `--ablate noadm` | 0/10 |
+| 810–849, no faults | 38/40 (PLATE 22/23, VASE 16/17) |
+
+```bash
+python experiments/run_batch.py --start 800 --n 10 --compare --video --workers 6 --out out/v1.5/final_faults_800_809
+python experiments/run_batch.py --start 810 --n 40 --no-f1 --no-f2 --workers 6 --out out/v1.5/final_faultfree_810_849
+```
 
 ## Delivery artifacts
 
 ```bash
 python -u report/build_pdf.py 2>&1 | tee out/v1.5/rebuild_report_pdf.log
-python -u report/render_footage.py            # about 40 min with 4 workers
+python -u report/make_video.py            # needs the final_faults batch above (with --video)
 ```
 
-The PDF build reads the report Markdown and its checked-in figures. `render_footage.py` re-simulates the episodes listed
-in its `EPISODES` table and writes synchronised 1920x1080 / 25 fps camera tracks (`wide`, `front`, `cell`) plus the
-perception camera feed, each as a clean and an annotated version, Chinese subtitles (`events.srt`) and step / event
-tables under `out/v1.5/footage/<episode>/`. Frame k of every track is simulation time k/25 s. An episode with a frozen
-`result.json` is compared with it field by field; a mismatch renames the folder `*_MISMATCH`. Overlays are display only.
-The caption font is macOS STHeiti.
+`build_pdf.py` renders `report/report.md` with headless Google Chrome when it is installed and falls back to xhtml2pdf.
+`make_video.py` cuts the demo video `report/AIR5058_demo_video.mp4` from the HUD recordings of the frozen fault batch
+(and the VASE 815 failure replay in `out/v1.5/failure_video_815`, rendered with
+`run_one(815, f1=False, f2=False, out=..., video=True)`). The caption font is macOS STHeiti.
+`report/render_footage.py` additionally renders synchronised multi-camera editing tracks for selected episodes.
 
 The repository keeps both final `summary.json` files, the paired ablation plot and the PLATE slide distribution.
 Per-episode JSON, NPZ, event traces, keyframes, HUD videos and logs stay local under `out/`.
