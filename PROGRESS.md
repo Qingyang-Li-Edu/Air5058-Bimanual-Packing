@@ -965,3 +965,9 @@ Step 3 落箱成功 11/20 (55%)，Step 4 pad 11/20(均随 Step 3)，20/20 流程
 - 首次试验在剩余手停滞后卸载，VASE 3 仍超时。正式补丁让先松手的一侧按原竖直抬升后立即继续朝原安全位退出，为另一侧释放手腕通道，保留原交接线与超时。完整 VASE 3 在 170.302 s 到达右手交接线并松手，179.902 s 封箱出站，整链峰值 3.30 g。见 `out/v1/step6_handoff/trace_clear_first.log`。
 - 开发组 0–9 无故障从 9/10 升至 10/10，整链最高峰 5.38 g。带故障维持 9/10，九例进入 Step 6 并全部通过，VASE 7 仍在 Step 4 中止，整链最高峰 5.41 g。指定 30 例 VASE 无故障 Step 6 从 28/30 升至 30/30，VASE 59 恢复封箱，VASE 93 恢复交接。阶段内最高峰值从 4.344 g 升至 5.192 g，修复后最高为 VASE 66。逐例对比与四组汇总见 `out/v1/step6_handoff/comparison.md` 及同目录的 `fixed_dev_faultfree/`、`fixed_dev_faults/`、`holders_vase30_measured/`、`fixed_vase30/`。Ruff 通过，pytest 28 passed。
 - 在 Step 6 独立提交 `ba3e4acd9340ee92adf57dd1703283c6fa9048bc` 上完成 50–99 号段指定的 20 个 PLATE 无故障开发回归。A 箱 20/20 均在收到进站指令后 6.900 s 到站，20/20 完成 Step 6。整链评分通过 19/20。PLATE 79 滑边在 101.996 s 达 7.255 g，超过 7.0 g 门限，物品完整性评分失败，该例仍封箱出站。PLATE 54 滑边 6.909 g，距门限 0.091 g。见 `out/v1/plate_pre_freeze/results/summary.json`、`full.json` 和 `out/v1/plate_pre_freeze/run.log`。
+
+## 2026-12-02 · v1.0 最终盲测冻结
+
+- 冻结提交为 `386c08e3f9304c194072630097f76106a7dff78d`，标签 `freeze-v1.0`。冻结前 `git status --porcelain` 的跟踪文件为空，未跟踪内容仅为 `out/`、`AGENTS.md` 和 `CLAUDE.md`。700–709 与 710–749 的运行日志和 summary 均写入该冻结哈希。
+- 700–709 配对故障组按品类为 PLATE 6、VASE 4。完整模式 PLATE 6/6、VASE 4/4，合计 10/10。关闭恢复 0/10，关闭滤波 PLATE 6/6、VASE 4/4，关闭导纳 PLATE 1/6、VASE 0/4。带故障产物有 40 个 HUD 视频。见 `out/v1/final_faults_700_709/summary.json` 和 `run.log`。
+- 710–749 无故障留出按品类为 PLATE 22、VASE 18。完整模式 PLATE 20/22、VASE 17/18，合计 37/40。失败为 PLATE 710 滑边 7.42 g、PLATE 747 滑边 7.55 g，以及 VASE 728 顶垫释放位姿外偏 8.5 mm，峰值 2.12 g。见 `out/v1/final_faultfree_710_749/summary.json` 和 `run.log`。本轮不再重跑、不改代码、不改报告结论。
