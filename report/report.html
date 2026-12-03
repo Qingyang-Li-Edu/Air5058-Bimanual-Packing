@@ -120,6 +120,8 @@ li { margin: 2pt 0; }
 
 <h2>3. 感知、规划与控制</h2>
 
+<p><img src="figs/fig_system.png" alt="系统数据流：控制器只接收传感器与 PLC 信号，仿真真值只进入评分和绘图" /></p>
+
 <p><strong>隔离。</strong> 控制器只接收相机 RGB-D 图像、关节与夹爪编码器、腕部 F/T 和 PLC 状态。<code>perception/</code>、<code>control/</code>、<code>fsm/</code> 不读取 MuJoCo 真值；真值只用于 <code>eval/</code> 评分和 <code>viz/</code> 绘图。</p>
 
 <p><strong>感知。</strong> 俯视 RGB-D 估计物品位姿与品类；滤波器做门控和多帧投票，丢弃离群帧；链路中断超过 1 s 时状态机进入 WAIT_SENSOR，双臂暂停，恢复后必须取得新估计才继续。Step 3 和 Step 4 用深度图复核物品座位和瓶口位置。</p>

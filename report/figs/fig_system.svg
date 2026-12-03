@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -14 900 380" width="900" height="380" font-family="PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#444"/>
+    </marker>
+    <marker id="arrg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#888"/>
+    </marker>
+  </defs>
+  <rect y="-14" width="900" height="380" fill="#fff"/>
+
+  <!-- environment group -->
+  <rect x="25" y="30" width="230" height="230" rx="10" fill="#f3f6fb" stroke="#8aa0c0" stroke-dasharray="5 3"/>
+  <text x="40" y="52" font-size="14" font-weight="bold" fill="#3a5580">仿真环境 sim/</text>
+  <rect x="45" y="65" width="190" height="80" rx="8" fill="#fff" stroke="#3a5580" stroke-width="1.5"/>
+  <text x="140" y="98" font-size="15" text-anchor="middle" font-weight="bold">MuJoCo 世界</text>
+  <text x="140" y="122" font-size="12" text-anchor="middle" fill="#555">传送带 · PLC · 纸箱折痕</text>
+  <rect x="45" y="180" width="190" height="62" rx="8" fill="#fff4f2" stroke="#c0504d" stroke-width="1.5"/>
+  <text x="140" y="206" font-size="14" text-anchor="middle" font-weight="bold" fill="#a03a37">故障注入</text>
+  <text x="140" y="228" font-size="12" text-anchor="middle" fill="#555">F1 撞击 · F2 丢包/断线</text>
+  <line x1="140" y1="180" x2="140" y2="147" stroke="#444" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- controller group -->
+  <rect x="325" y="30" width="555" height="160" rx="10" fill="#f2f8f2" stroke="#6a9a6a" stroke-dasharray="5 3"/>
+  <text x="340" y="52" font-size="14" font-weight="bold" fill="#3d6b3d">控制器（不读真值）</text>
+  <rect x="345" y="75" width="155" height="90" rx="8" fill="#fff" stroke="#3d6b3d" stroke-width="1.5"/>
+  <text x="422" y="105" font-size="14" text-anchor="middle" font-weight="bold">感知</text>
+  <text x="422" y="125" font-size="12" text-anchor="middle" fill="#555">perception/</text>
+  <text x="422" y="148" font-size="12" text-anchor="middle" fill="#555">位姿 · 品类 · 深度复核</text>
+  <rect x="530" y="75" width="155" height="90" rx="8" fill="#fff" stroke="#3d6b3d" stroke-width="1.5"/>
+  <text x="607" y="105" font-size="14" text-anchor="middle" font-weight="bold">状态机与技能</text>
+  <text x="607" y="125" font-size="12" text-anchor="middle" fill="#555">fsm/</text>
+  <text x="607" y="148" font-size="12" text-anchor="middle" fill="#555">六个步骤 · 监测 · 恢复</text>
+  <rect x="715" y="75" width="150" height="90" rx="8" fill="#fff" stroke="#3d6b3d" stroke-width="1.5"/>
+  <text x="790" y="105" font-size="14" text-anchor="middle" font-weight="bold">运动与力控制</text>
+  <text x="790" y="125" font-size="12" text-anchor="middle" fill="#555">control/</text>
+  <text x="790" y="148" font-size="12" text-anchor="middle" fill="#555">碰撞约束 IK · 导纳</text>
+  <line x1="500" y1="120" x2="528" y2="120" stroke="#444" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="685" y1="120" x2="713" y2="120" stroke="#444" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- world -> perception -->
+  <line x1="235" y1="95" x2="343" y2="95" stroke="#444" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="289" y="88" font-size="11" text-anchor="middle" fill="#333">RGB-D 图像</text>
+  <!-- world -> fsm (over the top) -->
+  <path d="M235,75 C270,75 270,15 400,15 L560,15 C600,15 607,40 607,73" fill="none" stroke="#444" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="480" y="11" font-size="11" text-anchor="middle" fill="#333">编码器 · 腕部 F/T · PLC 状态</text>
+  <!-- control -> world (below) -->
+  <path d="M790,165 L790,225 L290,225 L290,130 L237,130" fill="none" stroke="#444" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="540" y="217" font-size="11" text-anchor="middle" fill="#333">关节与夹爪目标 · 工位请求（每 20 ms）</text>
+
+  <!-- ground truth -> eval/viz -->
+  <rect x="345" y="290" width="240" height="62" rx="8" fill="#f7f7f7" stroke="#888" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <text x="465" y="316" font-size="14" text-anchor="middle" font-weight="bold" fill="#555">eval/ · viz/</text>
+  <text x="465" y="338" font-size="12" text-anchor="middle" fill="#666">评分、HUD 录像、绘图</text>
+  <path d="M100,260 L100,321 L343,321" fill="none" stroke="#888" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrg)"/>
+  <text x="220" y="313" font-size="11" text-anchor="middle" fill="#777">仿真真值（仅评分与绘图）</text>
+</svg>

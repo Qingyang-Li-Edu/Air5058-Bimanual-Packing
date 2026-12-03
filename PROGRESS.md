@@ -1072,3 +1072,4 @@ Step 3 落箱成功 11/20 (55%)，Step 4 pad 11/20(均随 Step 3)，20/20 流程
 - 新增 `media/`：4 段片段全部剪自冻结后的带故障批次录像（VASE 803 F1 恢复、PLATE 801 推边夹取、VASE 803 折盖压盖、PLATE 801 noadm 滑脱），GIF + MP4 共约 2.3 MB。
 - 新增 `sim/ perception/ control/ fsm/` 各自的 README（职责、对外接口、恢复逻辑）。
 - 只改文档和展示材料；代码、结果和报告不变。
+- 报告第 3 节加入同一张系统数据流图：`report/figs/fig_system.svg`（源文件，手写 SVG）和用 Chrome 渲染的 `fig_system.png`（报告引用）；PDF 已重建，仍为 7 页。
