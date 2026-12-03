@@ -12,7 +12,7 @@ import numpy as np  # noqa: E402
 COL = {"left": "tab:blue", "right": "tab:red"}
 
 
-def _shade(ax, t, state, names):
+def _shade(ax, t, state):
     """Light bands per FSM state, labelled once."""
     edges = np.flatnonzero(np.diff(state)) + 1
     segs = np.split(np.arange(len(t)), edges)
@@ -78,7 +78,7 @@ def make_all(out_dir, name="run", keyframes=None):
         axs[4].legend(fontsize=8)
     axs[-1].set_xlabel("time [s]")
     for ax in axs:
-        segs = _shade(ax, t, state, names)
+        segs = _shade(ax, t, state)
         for tf, _ in faults:
             ax.axvline(tf, color="k", ls=":", lw=1.2)
         for tr in recov:

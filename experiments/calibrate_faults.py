@@ -83,7 +83,8 @@ def held_world(kind, seed=3, grip=255.0, force=None):
     PLATE pinched by both hands at the bench edge and lifted 15 cm; VASE neck-pinched by the left hand with the right
     hand's closed fingertips against the belly, lifted 10 cm. Returns (world, snapshot after settling)."""
     from control.ik import DualArmIK, driver_for_gap, pose
-    from experiments.probe_v2_reach import DOWN, X, Y, Z, start_candidates
+    from experiments.ik_start import start_candidates
+    from fsm.skills import DOWN, X, Y, Z
     from sim.scene_builder import HOME_Q, build
     from sim.uncertainty import sample_episode
     cfg = load_cfg()

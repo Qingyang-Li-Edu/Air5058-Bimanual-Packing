@@ -77,6 +77,11 @@ class FaultModel:
         return self.enable_f2 and (any(a <= t < b for a, b in self.blackouts)
                                    or (self.link_until is not None and t < self.link_until))
 
+    @property
+    def blackout_active(self):
+        """Camera link fully down (F2 blackout); read by the display layer only."""
+        return self._blackout_on
+
     def log(self, t, name, **kw):
         self.events.append((float(t), name, kw))
 

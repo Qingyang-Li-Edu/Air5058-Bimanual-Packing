@@ -24,7 +24,7 @@ python -u -m pytest tests -q 2>&1 | tee out/v1.5/repro_pytest.log
 python -u main.py --seed 0 --f1 --f2 --out out/v1.5/repro_demo 2>&1 | tee out/v1.5/repro_demo.log
 ```
 
-The demo writes `run.mp4`, `run.npz`, `run_events.json`, `result.json`, keyframes and figures under `--out`. The NPZ records held state, contact force smoothed over 10 ms, `F_crack`, `g_crack` and `item_intact`. The score reports protective resets and physical regrasp events separately. Batch evaluation is documented in [PLAN.md](PLAN.md). The final report is `report/AIR5058_final_report.pdf`; editing footage for the demo video comes from `report/render_footage.py`.
+The demo writes `run.mp4`, `run.npz`, `run_events.json`, `result.json`, keyframes and figures under `--out`. The NPZ records held state, contact force smoothed over 10 ms, `F_crack`, `g_crack` and `item_intact`. The score reports protective resets and physical regrasp events separately. Batch evaluation is documented in [PLAN.md](PLAN.md). The final report is `report/AIR5058_final_report.pdf`.
 
 The simulated PLC controls the infeed stop, carton rollers and stops. F1 applies a 40–80 N forearm impact and latches both arm commands at the measured stop pose. The affected arm holds at 60% position stiffness with damping preserved. The simulated PLC accepts reset after at least 0.4 s, once the external push ends and joint speeds settle. The controller synchronizes setpoints and verifies seating after an interrupted grasp. This is a MuJoCo protective-stop model with simulation-specific gains and timing.
 
@@ -76,9 +76,8 @@ python -u report/make_video.py            # needs the final_faults batch above (
 `make_video.py` cuts the demo video `report/AIR5058_demo_video.mp4` from the HUD recordings of the frozen fault batch
 (and the VASE 815 failure replay in `out/v1.5/failure_video_815`, rendered with
 `run_one(815, f1=False, f2=False, out=..., video=True)`). The caption font is macOS STHeiti.
-`report/render_footage.py` additionally renders synchronised multi-camera editing tracks for selected episodes.
 
-The repository keeps both final `summary.json` files, the paired ablation plot and the PLATE slide distribution.
+The repository keeps both final `summary.json` files, and the paired ablation plot.
 Per-episode JSON, NPZ, event traces, keyframes, HUD videos and logs stay local under `out/`.
 
 See [requirements.md](requirements.md) for course criteria and [PROGRESS.md](PROGRESS.md) for measured results. Controller code lives in `perception/`, `control/` and `fsm/`. Simulation lives in `sim/`, evaluation in `eval/` and recording in `viz/`.

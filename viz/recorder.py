@@ -25,6 +25,11 @@ FPS = 12.5                  # one frame per 4 control ticks (80 ms): video plays
 SIDES = ("left", "right")
 
 
+def _jsonable(kw):
+    """Scalars as they are, anything else as its string (event payloads and the episode record)."""
+    return {k: (v if isinstance(v, (int, float, str)) else str(v)) for k, v in kw.items()}
+
+
 class RunRecorder:
     def __init__(self, world, ctx, out_dir, every=5, video=True, size=(480, 640)):
         self.w, self.ctx, self.every, self.out = world, ctx, every, out_dir
@@ -51,7 +56,7 @@ class RunRecorder:
         now = w.data.time
         if w.faults.f1_state == "active":
             return True, "F1 forearm collision"
-        if w.faults._blackout_on:
+        if w.faults.blackout_active:
             return True, "F2 camera blackout"
         if c.paused == "PROTECTIVE_STOP":
             return True, "protective stop"
@@ -84,7 +89,7 @@ class RunRecorder:
         if not self.force_rows or self.force_rows[-1][0] != c.t:
             intact, _ = gt.item_intact(w)
             self.force_rows.append((c.t, w.item_force, intact))
-        status = (c.state, c.step_name, c.paused, w.faults.f1_state, w.faults._blackout_on)
+        status = (c.state, c.step_name, c.paused, w.faults.f1_state, w.faults.blackout_active)
         changed = status != self.last_state
         due = self.video is not None and w.data.time >= self.next_frame_t
         if changed or due:
@@ -116,7 +121,7 @@ class RunRecorder:
         row["item_est"] = np.r_[est.pose[:2], np.nan] if visible else np.full(3, np.nan)
         row["item_err"] = float(np.linalg.norm(row["item_est"][:2] - p_gt[:2])) if visible else np.nan
         row["f1"] = float(w.faults.f1_state == "active")
-        row["f2_bad"] = float(w.faults.bad or w.faults._blackout_on)
+        row["f2_bad"] = float(w.faults.bad or w.faults.blackout_active)
         self.rows.append(row)
 
     # -- output ----------------------------------------------------------------------------------------------------
@@ -138,11 +143,11 @@ class RunRecorder:
                             force_t=force_t, item_force_N=item_force_N, item_intact=item_intact.astype(bool),
                             F_crack=self.F_crack, g_crack=self.g_crack, force_window_s=self.w.cfg["crack"]["window"],
                             **data)
-        ev = dict(events=[(round(t, 2), n, {k: (v if isinstance(v, (int, float, str)) else str(v)) for k, v in kw.items()})
-                          for t, n, kw in self.ctx.events],
-                  faults=[(round(t, 2), n, {k: (v if isinstance(v, (int, float, str)) else str(v)) for k, v in kw.items()})
-                          for t, n, kw in self.w.faults.events], episode={k: (v if isinstance(v, (int, float, str, bool)) else str(v)) for k, v in self.w.ep.items()})
-        json.dump(ev, open(f"{self.out}/{name}_events.json", "w"), indent=1)
+        ev = dict(events=[(round(t, 2), n, _jsonable(kw)) for t, n, kw in self.ctx.events],
+                  faults=[(round(t, 2), n, _jsonable(kw)) for t, n, kw in self.w.faults.events],
+                  episode=_jsonable(self.w.ep))
+        with open(f"{self.out}/{name}_events.json", "w") as f:
+            json.dump(ev, f, indent=1)
         for i, (_, _, frame) in enumerate(self.keyframes):
             cv2.imwrite(f"{self.out}/keyframe_{i:02d}.png", cv2.cvtColor(frame, cv2.COLOR_RGB2BGR))
         return f"{self.out}/{name}.npz"

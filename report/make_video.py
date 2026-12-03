@@ -14,7 +14,6 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 FAULTS = ROOT / "out/v1.5/final_faults_800_809"
-CLEAN = ROOT / "out/v1.5/final_faultfree_810_849"
 OUT = ROOT / "report/AIR5058_demo_video.mp4"
 
 W, H, PANEL = 1280, 720, 320

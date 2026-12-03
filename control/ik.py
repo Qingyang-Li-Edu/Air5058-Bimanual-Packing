@@ -20,9 +20,14 @@ def pose(pos, approach, closing):
                                                   np.asarray(pos, float))
 
 
+def with_translation(T, p):
+    """T's orientation at position p."""
+    return mink.SE3.from_rotation_and_translation(T.rotation(), p)
+
+
 def raised(T, dz):
     """T moved by dz along world z (negative: lowered), orientation kept."""
-    return mink.SE3.from_rotation_and_translation(T.rotation(), T.translation() + [0, 0, dz])
+    return with_translation(T, T.translation() + [0, 0, dz])
 
 
 def _geoms_of(model, body_ids):

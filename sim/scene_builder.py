@@ -19,7 +19,6 @@ GRIP_XML = os.path.join(ROOT, "assets", "robotiq_2f85", "2f85.xml")
 
 BOX = mujoco.mjtGeom.mjGEOM_BOX
 CYL = mujoco.mjtGeom.mjGEOM_CYLINDER
-CAPSULE = mujoco.mjtGeom.mjGEOM_CAPSULE
 ELL = mujoco.mjtGeom.mjGEOM_ELLIPSOID
 SPH = mujoco.mjtGeom.mjGEOM_SPHERE
 PLANE = mujoco.mjtGeom.mjGEOM_PLANE

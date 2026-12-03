@@ -3,7 +3,7 @@ import mink
 import numpy as np
 
 from control.arm_ctrl import TrackInfeasible
-from control.ik import raised
+from control.ik import raised, with_translation
 from control.motion import MotionFailed, movel, wait
 from fsm import skills
 from fsm.context import CAM_TIMEOUT, PAUSE_LIMIT
@@ -20,7 +20,6 @@ VASE_TABLE_MARGIN = 0.005
 TRACK_ERR = 0.030
 DISTURBANCE_S = 0.20
 IMPULSE_SETTLE_S = 0.36
-VISION_FRESH_S = 0.5
 RECOVERY_TABLE_SPEED = 0.015
 RECOVERY_TOUCH_N = 1.5
 RESET_TIMEOUT = 3.0
@@ -41,7 +40,7 @@ def _hold_problem(ctx):
     nominal = item["size"][2] if ctx.kind == "PLATE" else 2 * item["neck_r"]
     for side in pinching:
         gap = ctx.ac.gap(side)
-        if not GRIP_LIMITS[0] * nominal < gap < GRIP_LIMITS[1] * nominal:
+        if not skills.gap_ok(gap, nominal, GRIP_LIMITS):
             return f"{side} jaw gap {1000 * gap:.1f} mm"
     if ctx.brace_armed:
         contact = -ctx.ac.env_force("right")[1]
@@ -143,7 +142,7 @@ def _set_down_vase(ctx, braced, foot):
         cleared_foot_z = z + foot[2] - left.translation()[2]
         if at_station and cleared_foot_z < tips + skills.OVER_CARTON / 2:   # commanded with the full margin; tracking
             raise TaskAbort("VASE recovery lift did not clear the carton")      # may fall short of it by a fraction
-        table = mink.SE3.from_rotation_and_translation(pick.rotation(), np.array([x, y, z]))
+        table = with_translation(pick, np.array([x, y, z]))
         rel = ctx.held["rel_right"]
         ctx.log("vase returning above flaps", foot_z=round(float(cleared_foot_z), 3))
         yield from movel(ctx, {"left": table, "right": table @ rel}, vmax=VASE_RETURN_SPEED, flip_ok=False)
@@ -276,8 +275,8 @@ def _pack(ctx, recovery):
     yield from skills.wait_status(ctx, "infeed_stopped", timeout=10.0)
     yield from wait(ctx, 0.3)
     ctx.est.start_classification()
-    yield from ctx.wait_sensor(lambda: ctx.est.kind is not None and ctx.est.initialised
-                              and ctx.t - ctx.est.last_fix_t <= VISION_FRESH_S, "product classification", "classification")
+    yield from ctx.wait_sensor(lambda: ctx.est.kind is not None and skills.vision_fresh(ctx),
+                              "product classification", "classification")
     ctx.kind = ctx.est.lock_kind()
     carton = CARTON[ctx.kind]
     ctx.log("kind locked", kind=ctx.kind, carton=carton)
