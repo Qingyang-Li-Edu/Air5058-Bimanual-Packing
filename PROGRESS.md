@@ -1053,3 +1053,6 @@ Step 3 落箱成功 11/20 (55%)，Step 4 pad 11/20(均随 Step 3)，20/20 流程
 - VASE 815 用冻结代码带录像重跑，结果与批次记录一致（93.382 s 中止、4.17 g），录像用于演示视频的失败案例段。
 - 交付：`report/report.md` 按 v1.5 重写；`report/build_pdf.py` 优先用本机 Chrome 无头渲染（中文换行正确），无 Chrome 时退回 xhtml2pdf；新写 `report/make_video.py`，从最终批次 HUD 录像剪辑 176 s 演示视频 `report/AIR5058_demo_video.mp4`。
 - 全新环境复现（2026-12-03，macOS arm64，conda Python 3.13.18）：建环境 9 s，安装依赖 11 s（本机 pip 缓存命中），Ruff 通过，pytest 28 passed（47 s），seed 0 带 F1+F2 演示 146 s 完成封箱出站（VASE，仿真 229 s，峰值 2.02 g）。日志 `out/v1.5/repro_*.log`、`repro_timing.log`。
+
+### 2026-12-03 合并回主仓库
+- 把 `claude/vase-grasp-peak-step5-angle-d00087` 快进合并到 `refactor/v2-fragile-cell`（到 `cefca7a`，标签 `freeze-v1.5` 指向 `3670a29`）。只是检出代码，没有改代码，也没有新跑实验；结果仍以上面 800–849 的记录为准。未推送。
