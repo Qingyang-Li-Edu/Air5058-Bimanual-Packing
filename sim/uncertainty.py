@@ -1,4 +1,4 @@
-"""Seeded uncertainty models (PLAN.md section 5). Every event is logged (time + params) for the HUD and eval.
+"""Seeded uncertainty models. Every event is logged (time + params) for the HUD and eval.
 
 R1  where the infeed belt delivers the item: lateral offset U(+-infeed.spawn_y), yaw U(+-infeed.yaw_deg); the photo-eye
     stop adds the belt's run-out

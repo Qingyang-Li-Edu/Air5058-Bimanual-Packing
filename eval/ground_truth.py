@@ -1,6 +1,6 @@
 """The ONLY module that reads object ground truth (scoring and error curves). Controller code never imports it.
 
-Success (PLAN.md section 7) = correct_carton AND bottom_cushion_in AND item_seated AND item_intact AND
+Success = correct_carton AND bottom_cushion_in AND item_seated AND item_intact AND
 top_cushion_in AND sealed AND carton_at_exit.
 """
 import numpy as np

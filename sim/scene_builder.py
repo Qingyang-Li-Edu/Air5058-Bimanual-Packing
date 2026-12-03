@@ -1,7 +1,7 @@
 """MjSpec scene builder for the v1.5 cell.  build(cfg, product=..., robot_only=False) -> MjSpec.
 
 World frame: z=0 is the table top, +x points away from the robots, left arm at +y.
-Layout (PLAN.md section 2): infeed belt along -x on the bench, carton line along +y in front of the robots
+Layout: infeed belt along -x on the bench, carton line along +y in front of the robots
 (case erector -> packing station at y=0 -> flap hold-down rails -> case sealer), EPE cushion bins on both sides.
 
 robot_only=True builds the arms plus the static cell (no products, cartons or cushions) and the planner's keep-out

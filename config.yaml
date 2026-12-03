@@ -1,5 +1,5 @@
 # v1.5 cell layout (single source of numbers). World: z=0 is the table top, +x points away from the robots,
-# left arm at +y. See PLAN.md section 2.
+# left arm at +y.
 dt: 0.002
 
 arms:

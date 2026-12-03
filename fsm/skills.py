@@ -1,4 +1,4 @@
-"""Skills of the packing cell (PLAN.md section 4). Each skill is a generator that yields once per 20 ms control tick;
+"""Skills of the packing cell. Each skill is a generator that yields once per 20 ms control tick;
 motions raise MotionFailed instead of forcing. Skills read only the SensorPacket (through ctx) and the PLC status."""
 import mink
 import numpy as np

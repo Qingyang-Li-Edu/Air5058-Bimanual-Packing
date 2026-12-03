@@ -202,11 +202,6 @@ Final Project/
 
 ## 9. 更多文档
 
-| 文档 | 内容 |
-|---|---|
-| [报告](report/report.md)（[PDF](report/AIR5058_final_report.pdf)） | 完整方法、随机性设计、置信区间、消融分析、失败案例、开发中的主要修复 |
-| [PROGRESS.md](PROGRESS.md) | 逐轮开发记录与实测数据 |
-| [PLAN.md](PLAN.md) | 设计计划与验证项 |
-| [requirements.md](requirements.md) | 课程要求 |
+完整方法、随机性设计、置信区间、消融分析、失败案例和开发中的主要修复见[报告](report/report.md)（[PDF](report/AIR5058_final_report.pdf)）。
 
 v0.5 旧版本存档在远程分支 `archive/v0.5`。

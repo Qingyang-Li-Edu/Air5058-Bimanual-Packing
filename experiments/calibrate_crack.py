@@ -1,4 +1,4 @@
-"""Phase 1 gate: calibrate the item_intact criterion (PLAN.md section 3.5, gate 1.3).
+"""Phase 1 gate: calibrate the item_intact criterion.
 
 Drops each product from several heights onto the hard bench and onto its EPE insert (a 0.2 cm drop stands for a gentle
 set-down) and records the total contact force on the item (finger pads excluded) at every physics step. The peak after

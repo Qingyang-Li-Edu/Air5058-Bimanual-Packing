@@ -1,4 +1,4 @@
-"""Product estimator for the infeed belt (PLAN.md section 6). Sees only SensorPacket images and the camera model.
+"""Product estimator for the infeed belt. Sees only SensorPacket images and the camera model.
 
 Pipeline per camera frame:
   1. foreground = difference to the commissioning image of the empty belt, inside the infeed region of interest

@@ -1,4 +1,4 @@
-"""Phase 1 calibration of the two runtime faults (PLAN.md section 5).
+"""Phase 1 calibration of the two runtime faults.
 
     python -m experiments.calibrate_faults f2     F2 (GigE packet loss): how far does a damaged frame pull a naive
                                                   foreground-blob position estimate?

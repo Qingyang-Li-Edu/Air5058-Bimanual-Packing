@@ -15,3 +15,8 @@ MUJOCO_LOG.TXT
 /out/v1.5/final_*/*
 !/out/v1.5/final_*/summary.json
 !/out/v1.5/final_*/fig_ablation.png
+
+# local working notes (not part of the deliverable)
+requirements.md
+PLAN.md
+PROGRESS.md
