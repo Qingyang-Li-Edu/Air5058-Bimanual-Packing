@@ -1062,3 +1062,7 @@ Step 3 落箱成功 11/20 (55%)，Step 4 pad 11/20(均随 Step 3)，20/20 流程
 - B 提取共用函数（不改任何数值）：`with_translation`（control/ik.py，11 处）、`gap_ok`（三处开口检查，各自容差不变）、`measure_payload`、`call_carton`、`vision_fresh` + `VISION_FRESH_S`、`STATION_TIMEOUT`、`insert_floor_z`；删多余日志 "majors folded" 和 `sides` 别名。
 - 未做 D9（`_rot_z` 换 mink）：mink 的旋转矩阵与手写版差 1e-16，会破坏逐位复现，保留手写版。
 - 验证：ruff 通过，pytest 28 passed。回放 11 个冻结回合（800–809 full 801/803/804/806，801 的三种消融，810–849 full 810/811/812/815）逐字段对比冻结 `result` 行：成功与否、仿真时长、评分、故障、恢复计数全部一致；仅 8 个跑到 Step 5 的回合 `events` 少了被删的 "majors folded" 一条日志（seed 812 逐条核对：去掉该条后完全相同）；3 个在 Step 5 前结束的回合（801 no-recovery、801 noadm、815）完全相同。没有代码读取这条日志。冻结结果（800–809 full 9/10，810–849 38/40）对重构后代码仍成立。不涉及新种子，不调参。
+
+### 2026-12-03 main 切换与中文 README
+- 远程旧 main（v0.5，`719c456`）另存为分支 `archive/v0.5`；`refactor/v2-fragile-cell` 快进为新的 main。
+- README 按报告结构改写为中文（任务、随机性与故障、感知规划控制、方法、结果、消融、失败案例、局限、复现、代码结构）。只改文档，代码与结果不变。

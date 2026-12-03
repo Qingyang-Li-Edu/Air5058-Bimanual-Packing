@@ -1,83 +1,194 @@
-# AIR 5058 v1.5 dual-arm packing cell
+# AIR 5058 v1.5 双臂易碎品装箱单元
 
-Two UR5e arms with Robotiq 2F-85 grippers pack glazed plates and ceramic vases in MuJoCo. The v1.5 controller classifies the stopped item, places cushions, inserts the item, folds the carton flaps, and transfers the carton through the sealer to the exit rollers. The controller uses camera images, joint and gripper encoders, wrist force/torque and PLC status. The carton erector pre-breaks the top flaps to 110°; they stay open by crease memory and only the arms move them. The final evaluation used the frozen `freeze-v1.5` commit (`3670a29`).
+两台 UR5e（各配一只 Robotiq 2F-85 夹爪）在 MuJoCo 中把釉面盘子（PLATE）或陶瓷花瓶（VASE）装入带 EPE 缓冲垫的纸箱，折好顶盖后交给压条和封箱机。控制器只使用相机 RGB-D、关节与夹爪编码器、腕部 F/T 和 PLC 状态，不读取仿真真值。
 
-## Setup
+- 冻结版本：标签 `freeze-v1.5`（提交 `3670a29`）。主结果只来自冻结后一次性运行的种子 800-849，运行后没有再改代码或参数。
+- 冻结后只做过一次不改行为的重构（`ebec86e`）：用重构后的代码回放 11 个冻结回合，成功与否、仿真时长、评分和恢复计数逐字段一致，详见 `PROGRESS.md`。
+- 交付物：[最终报告 PDF](report/AIR5058_final_report.pdf)（源文件 [report/report.md](report/report.md)）、[演示视频](report/AIR5058_demo_video.mp4)（176 s）。
+- 环境：MuJoCo 4.0.1，Python 3.13，在 macOS arm64 上测试。
 
-Use Python 3.13 in a clean conda environment. The robot models and their licenses are included in `assets/`.
+## 目录
+
+1. 任务与工位
+2. 随机性与故障模型
+3. 感知、规划与控制
+4. 实验方法
+5. 最终结果
+6. 消融实验
+7. 失败案例
+8. 模型简化与局限
+9. 安装与复现
+10. 代码结构
+
+## 1. 任务与工位
+
+物品由入料带送到桌面，相机识别品类：PLATE 装 A 箱，VASE 装 B 箱。纸箱沿 +y 方向依次经过预工位、装箱工位、压条和封箱机。
+
+| 步骤 | 内容（执行臂） | 结束条件 |
+|---|---|---|
+| 1 | 空箱停在预工位，放底部缓冲垫（右臂） | 垫子到位，F/T 卸载 |
+| 2 | PLATE：两手推盘到桌沿，夹边竖起；VASE：左手抓颈，右手侧抵瓶腹（双臂） | 物品离桌，F/T 确认载荷 |
+| 3 | 物品竖直放入底垫插槽或凹槽，触底后松手（双臂） | 触底力到阈值，视觉复核座位 |
+| 4 | 放顶部缓冲垫，VASE 按 RGB-D 测得的瓶口位置对孔（左臂） | 下放到位，阻力未超限 |
+| 5 | 两片短盖由左右手先后各折一片，再两手同折大盖（双臂） | 两手到接缝，接缝力 < 12 N |
+| 6 | 两手压住接缝随线前进，交给压条与封箱机（双臂） | 封箱、出站 |
+
+**成功条件**：箱型正确，两片缓冲垫和物品就位，物品完整（10 ms 平滑接触力折算的冲击小于 7.0 g），纸箱封合并到达出口。
+
+**顶盖处理**：与真实开箱机一致，开箱机把顶盖预折到 110°，盖板靠折痕记忆保持张开；从上线到 Step 5 只有两只手会动它。纸箱到站后，挡停和后挡块从前后两端夹住纸箱，相当于工位的定位夹具。
+
+## 2. 随机性与故障模型
+
+| 类别 | 内容 | 不处理的后果 |
+|---|---|---|
+| R1 随机初始 | 物品停位 x、y 随机，PLATE 偏航 ±12° | 固定动作压偏、夹偏 |
+| R2 随机初始 | 偏心质心随机；品类随机 | 推边偏航、倾覆力矩变化；箱型选错 |
+| F1 运行故障 | 持物阶段随机时刻，一侧前臂受 40-80 N、0.1-0.3 s 撞击，触发保护停机 | 停在原地；复位后不复核，物品可能已脱手或偏位 |
+| F2 运行故障 | 相机按标定的 Gilbert-Elliott 过程丢包；识别期或推边复测时安排一次 1.5-3.5 s 链路中断 | 用旧画面或坏帧定位错误；断线时继续动作会撞物品 |
+
+F1 保护停机时，受撞臂刚度降到 60% 并锁定。PLC 要等推力结束、关节静止，且至少过 0.4 s 才允许复位。
+
+带故障组的每个回合都触发 F1 和 F2，触发时刻、手臂、力和断线窗口按种子随机。这样配对消融的每个回合都真实经历了故障。
+
+## 3. 感知、规划与控制
+
+- **隔离**：`perception/`、`control/`、`fsm/` 不读取 MuJoCo 真值；真值只用于 `eval/` 评分和 `viz/` 绘图。
+- **感知**：俯视 RGB-D 估计物品位姿与品类，滤波器做门控和多帧投票，丢弃离群帧。链路中断超过 1 s 时进入 WAIT_SENSOR，双臂暂停；恢复后必须取得新估计才继续。Step 3 和 Step 4 用深度图复核座位和瓶口位置。
+- **规划**：微分 IK（mink）带两臂之间和同臂非相邻连杆的碰撞约束。关节路径逐段检查碰撞；直接路径不通时，手先竖直抬起，再沿逐段检查过的关节路点下降。每个控制周期还检查新指令：若使间隙低于 2 mm 且仍在缩小，就冻结造成问题的那只臂。
+- **控制**：推边、侧抵、折盖、压盖都用导纳控制，指尖沿接触法向随力调整位置。折盖推力由折痕模型推导（A 箱 6.3 N、B 箱 5.9 N），短盖折到位后保压 1.5 s 让折痕定型。
+- **状态机与恢复**：保护停机后，状态机先等 PLC 复位、同步设定点，再按被打断的步骤恢复：
+  - 物品仍在手中：原地继续，或放回桌面。
+  - 物品已在箱内：视觉复核座位。
+  - PLATE 竖起途中被打断：纸箱退回预工位，盘子放回桌面重抓。
+  - 无法确认安全时中止（TaskAbort）。
+- **双臂协同**：
+  - PLATE：两手同步推盘、同时夹边竖起，用同一时间基的笛卡尔路径。
+  - VASE：一手抓颈、一手侧抵，到箱口上方再撤侧抵手。
+  - Step 5：两片大盖由两手同时折。
+  - Step 6：先交出的手保持压盖队形同步前移，直到另一只手也交出。
+
+## 4. 实验方法
+
+| 种子段 | 用途 |
+|---|---|
+| 0-99 | 开发与调参（每回合 F1+F2） |
+| 500-549、600-649、700-749 | 旧版本已曝光，只做诊断，不报告 |
+| 800-809 | 冻结后：带故障组，同一种子跑完整系统与三种消融 |
+| 810-849 | 冻结后：无故障留出 |
+
+冻结前最后一轮开发回归（0-99）为 96/100，臂间接触 0 次。区间为 Wilson 95% 二项区间。
+
+## 5. 最终结果
+
+| 组别 | PLATE | VASE | 合计 | Wilson 95% 区间 |
+|---|---|---|---|---|
+| 带故障 800-809，完整系统 | 6/7 | 3/3 | **9/10** | 59.6%-98.2% |
+| 无故障 810-849 | 22/23 | 16/17 | **38/40** | 83.5%-98.6% |
+
+- 带故障组：10 个回合的 F1、F2 全部触发，保护停机和复位各 10 次，物理重抓 6 次，恢复尝试 17 次全部成功。
+- 两组臂间接触 >5 N 的回合均为 0。
+- 无故障组最高冲击 PLATE 6.62 g、VASE 4.17 g。
+- 成功回合中位仿真时长约 285 s。
+
+![VASE 803 误差演化](report/figs/vase803_errors.png)
+
+图为带故障组 VASE 803：开局相机断线，54.1 s 右前臂受撞后保护停机，花瓶放回桌面、重新定位并重抓，随后完成 Step 3-6。3D 轨迹和关键帧见 `report/figs/`。
+
+## 6. 消融实验
+
+同一组种子 800-809，每回合都触发 F1 和 F2。
+
+| 配置 | PLATE | VASE | 合计 |
+|---|---|---|---|
+| 完整系统 | 6/7 | 3/3 | 9/10 |
+| 关闭恢复 `--no-recovery` | 0/7 | 0/3 | 0/10 |
+| 关闭滤波 `--ablate nofilter` | 5/7 | 3/3 | 8/10 |
+| 关闭导纳 `--ablate noadm` | 0/7 | 0/3 | 0/10 |
+
+![配对消融](report/figs/fig_ablation.png)
+
+- **关闭恢复**：10 例都在第一次相机断线超过 1 s 时中止。只靠 F2 的断线就足以让不处理故障的系统失败。
+- **关闭导纳**：PLATE 推边时手指从盘面滑脱；VASE 的侧抵手建立不了接触。
+- **关闭滤波**：只比完整系统少 1 例，这个差距在 10 个种子上不显著。停带标定中，原始帧定位误差最大 74.2 mm，滤波后为 7.7 mm（[F2 标定日志](out/v1.5/calibrate_f2.txt)）。
+
+## 7. 失败案例
+
+| 回合 | 现象 | 结果 |
+|---|---|---|
+| PLATE 804（带故障） | 盘子竖起时受撞，放回桌面重抓；重新推边峰值 7.06 g，超过 7.0 g 门限 | 封箱出站，但判为破损 |
+| PLATE 811（无故障） | Step 5 结束时右手接缝反力 13.1 N > 12 N | 安全中止，物品完好 |
+| VASE 815（无故障） | 下放途中侧抵多次失去接触，花瓶触底后倾斜，Step 4 找不到瓶口 | 安全中止，物品完好但未装箱 |
+
+冻结前开发集（0-99）的 4 例失败（28、56、68、84）都发生在 F1 之后的恢复路径，保留为失败案例，没有针对性修改。完整分析见报告第 8 节。
+
+## 8. 模型简化与局限
+
+- 纸箱是刚体板加铰链折痕模型，不包含纸板弯曲；折痕参数是合理估计，没有对实物标定。
+- 破损用 10 ms 平滑接触力折算的 g 值判定，门限 7.0 g 由跌落标定得出。推边和受撞的冲击已接近门限，这是当前最主要的风险。
+- F1 的保护停机与复位是简化模型，增益和时序为仿真设定。
+- 带故障组只有 10 个种子，区间很宽；消融的配对差距比绝对成功率更有说服力。
+
+## 9. 安装与复现
+
+使用干净的 conda 环境（Python 3.13）。机器人模型及其许可证在 `assets/` 中。
 
 ```bash
 conda create -n air5058-repro python=3.13 pip -y
 conda activate air5058-repro
 python -m pip install -r requirements.txt
 mkdir -p out/v1.5
-set -o pipefail
 ```
 
-On macOS, use `mjpython` for the optional interactive viewer. For headless Linux install `libosmesa6`, `libegl1` and `libgl1`, then export `MUJOCO_GL=osmesa` and `PYOPENGL_PLATFORM=osmesa` before running the scripts.
-
-## Verify and run a demo
+检查代码并跑一个带 F1+F2 的演示回合：
 
 ```bash
-ruff check . 2>&1 | tee out/v1.5/repro_ruff.log
-python -u -m pytest tests -q 2>&1 | tee out/v1.5/repro_pytest.log
-python -u main.py --seed 0 --f1 --f2 --out out/v1.5/repro_demo 2>&1 | tee out/v1.5/repro_demo.log
+ruff check .
+python -m pytest tests -q
+python main.py --seed 0 --f1 --f2 --out out/v1.5/repro_demo
 ```
 
-The demo writes `run.mp4`, `run.npz`, `run_events.json`, `result.json`, keyframes and figures under `--out`. The NPZ records held state, contact force smoothed over 10 ms, `F_crack`, `g_crack` and `item_intact`. The score reports protective resets and physical regrasp events separately. Batch evaluation is documented in [PLAN.md](PLAN.md). The final report is `report/AIR5058_final_report.pdf`.
+演示会在 `--out` 下写出 `run.mp4`（带 HUD）、`run.npz`、`run_events.json`、`result.json`、关键帧和图。macOS 上的交互查看器需用 `mjpython`。无显示器的 Linux 需安装 `libosmesa6 libegl1 libgl1`，并设置 `MUJOCO_GL=osmesa`、`PYOPENGL_PLATFORM=osmesa`。
 
-The simulated PLC controls the infeed stop, carton rollers and stops. F1 applies a 40–80 N forearm impact and latches both arm commands at the measured stop pose. The affected arm holds at 60% position stiffness with damping preserved. The simulated PLC accepts reset after at least 0.4 s, once the external push ends and joint speeds settle. The controller synchronizes setpoints and verifies seating after an interrupted grasp. This is a MuJoCo protective-stop model with simulation-specific gains and timing.
+2026-12-03 在 macOS arm64、全新环境（Python 3.13.18）中的实测：
 
-When a stop interrupts PLATE pitching, both arms return to the horizontal lift waypoint. The PLC reverses the open carton to the pre-station before the arms lower the plate onto the bench. The controller uses the pre-station keep-out for the regrasp, then advances the carton a second time.
-
-When a stop interrupts a braced VASE grasp, the arms clear the open flaps vertically, carry the vase back to its table support, confirm support by wrist force, and relocalize before regrasping. The B carton can remain at the packing station during the regrasp. After brace withdrawal the neck hand uses a vertical set-down within the seat capture envelope, followed by visual verification. Outside that envelope it lifts vertically and aborts with the neck grasp retained.
-
-F2 retains the calibrated GigE packet-loss process. A separate seeded draw can schedule one 1.5–3.5 s link interruption during product classification or a slide resurvey. A resumed acquisition requires a fresh estimate. `--no-recovery` aborts after a protective stop or a 1 s camera acquisition timeout. Scoring uses simulation truth outside the controller and requires the carton to reach the exit with the item intact and seated.
-
-The stopped-belt calibration measured the same 2.16 mm median PLATE position error with and without filtering. During the packet-loss sequence, the maximum instantaneous error was 7.7 mm with filtering and 74.2 mm with raw frames. The rates above 10 mm were 0% and 4.2%, respectively. These are time-series results from the stopped belt. [Calibration log](out/v1.5/calibrate_f2.txt)
-
-## Measured reproduction
-
-Measured on 2026-12-03 on macOS arm64 (Apple silicon), fresh conda env, Python 3.13.18, frozen v1.5 code:
-
-| Step | Wall time | Result |
+| 步骤 | 耗时 | 结果 |
 |---|---:|---|
-| `conda create` | 9 s | ok |
-| `pip install -r requirements.txt` | 11 s | ok (wheels came from the local pip cache; a cold install also downloads them) |
-| `ruff check .` | 1 s | all checks passed |
+| `conda create` | 9 s | 成功 |
+| `pip install -r requirements.txt` | 11 s | 成功（命中本机 pip 缓存，冷安装会更久） |
+| `ruff check .` | 1 s | 通过 |
 | `pytest tests -q` | 47 s | 28 passed |
-| `main.py --seed 0 --f1 --f2` | 146 s | VASE packed and sealed, 229 s simulated, peak 2.02 g, one protective stop and one regrasp |
+| `main.py --seed 0 --f1 --f2` | 146 s | VASE 封箱出站，仿真 229 s，峰值 2.02 g，保护停机与重抓各 1 次 |
 
-A full 100-episode batch takes about 50 min with 6 workers on the same machine.
-
-## Final results (frozen, seeds 800–849)
-
-| Set | Result |
-|---|---|
-| 800–809, F1 + F2 every episode, full system | 9/10 (PLATE 6/7, VASE 3/3) |
-| same seeds, `--no-recovery` | 0/10 |
-| same seeds, `--ablate nofilter` | 8/10 |
-| same seeds, `--ablate noadm` | 0/10 |
-| 810–849, no faults | 38/40 (PLATE 22/23, VASE 16/17) |
+最终批次（同一台机器 6 进程，100 回合约 50 分钟）：
 
 ```bash
 python experiments/run_batch.py --start 800 --n 10 --compare --video --workers 6 --out out/v1.5/final_faults_800_809
 python experiments/run_batch.py --start 810 --n 40 --no-f1 --no-f2 --workers 6 --out out/v1.5/final_faultfree_810_849
 ```
 
-## Delivery artifacts
+重新生成报告和演示视频：
 
 ```bash
-python -u report/build_pdf.py 2>&1 | tee out/v1.5/rebuild_report_pdf.log
-python -u report/make_video.py            # needs the final_faults batch above (with --video)
+python report/build_pdf.py     # 优先用本机 Chrome 无头渲染，没有时退回 xhtml2pdf
+python report/make_video.py    # 需要上面带 --video 的带故障批次，以及 out/v1.5/failure_video_815 的重放
 ```
 
-`build_pdf.py` renders `report/report.md` with headless Google Chrome when it is installed and falls back to xhtml2pdf.
-`make_video.py` cuts the demo video `report/AIR5058_demo_video.mp4` from the HUD recordings of the frozen fault batch
-(and the VASE 815 failure replay in `out/v1.5/failure_video_815`, rendered with
-`run_one(815, f1=False, f2=False, out=..., video=True)`). The caption font is macOS STHeiti.
+815 的重放用 `run_one(815, f1=False, f2=False, out="out/v1.5/failure_video_815", video=True)` 生成。视频字幕字体为 macOS 的 STHeiti。
 
-The repository keeps both final `summary.json` files, and the paired ablation plot.
-Per-episode JSON, NPZ, event traces, keyframes, HUD videos and logs stay local under `out/`.
+仓库保留两组最终 `summary.json` 和消融图；逐例 JSON、NPZ、事件、关键帧和 HUD 录像只在本地 `out/` 下。
 
-See [requirements.md](requirements.md) for course criteria and [PROGRESS.md](PROGRESS.md) for measured results. Controller code lives in `perception/`, `control/` and `fsm/`. Simulation lives in `sim/`, evaluation in `eval/` and recording in `viz/`.
+## 10. 代码结构
+
+| 目录 | 内容 |
+|---|---|
+| `sim/` | 场景构建、世界仿真、PLC 和故障模型 |
+| `perception/` | 相机与物品估计器（控制器侧） |
+| `control/` | IK、导纳、轨迹与运动原语（控制器侧） |
+| `fsm/` | 技能与任务状态机、恢复逻辑（控制器侧） |
+| `eval/` | 真值评分（只用于评估） |
+| `viz/` | HUD 录像与绘图（只用于显示） |
+| `experiments/` | 批量试验与标定脚本 |
+| `report/` | 报告、图、PDF 与视频生成脚本 |
+| `tests/` | pytest 测试 |
+
+课程要求见 [requirements.md](requirements.md)，开发记录见 [PROGRESS.md](PROGRESS.md)，设计计划见 [PLAN.md](PLAN.md)。v0.5 版本存档在远程分支 `archive/v0.5`。
