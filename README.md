@@ -82,7 +82,7 @@ flowchart LR
 | [![VASE 803 F1](media/vase803_f1_preview.gif)](media/vase803_f1.mp4) | [![VASE 803 F2](media/vase803_f2_preview.gif)](media/vase803_f2.mp4) |
 | 种子 803，受撞段实时，恢复段 8 倍速 | 种子 803，实时 |
 
-### 4.3 实验设计
+### 4.3 消融实验设计
 
 - **带故障组 800–809**：每个回合都触发 F1 和 F2，时刻、手臂、力度和断线窗口按种子随机。同一组种子再跑三种消融，每次只去掉一项能力：
 
