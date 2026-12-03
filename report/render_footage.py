@@ -448,7 +448,7 @@ def render_episode(name, max_sim):
     else:
         want = json.loads((ROOT / ref).read_text())
         want = next(r for r in want if r["seed"] == seed) if isinstance(want, list) else want   # batch file: row of this seed
-        # the post-freeze refactor (ebec86e) only dropped the redundant "majors folded" log line; nothing else may differ
+        # the post-freeze refactor (027679b) only dropped the redundant "majors folded" log line; nothing else may differ
         want["events"] = [e for e in want["events"] if e[1] != "majors folded"]
         diff = sorted(k for k in set(want) | set(got) if want.get(k) != got.get(k))
         verdict = dict(verified=not diff, differing_fields=diff, reference=str(ref))
