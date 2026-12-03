@@ -176,4 +176,4 @@ python experiments/run_batch.py --start 800 --n 10 --compare --video --workers 6
 python experiments/run_batch.py --start 810 --n 40 --no-f1 --no-f2 --workers 6 --out out/v1.5/final_faultfree_810_849
 ```
 
-仓库保留两组 `summary.json`、消融图和本报告的图。逐例 JSON、NPZ、事件、关键帧和 HUD 录像保留在本地 `out/v1.5/`。演示视频 `report/AIR5058_demo_video.mp4` 由 `report/make_video.py` 从带故障组的 HUD 录像和 VASE 815 的重放剪辑而成。
+仓库保留两组 `summary.json`、消融图和本报告的图。逐例 JSON、NPZ、事件、关键帧和 HUD 录像保留在本地 `out/v1.5/`。演示视频 `report/AIR5058_demo_video.mp4`（186 s）由 `report/make_video.py` 剪辑，素材来自 `report/render_footage.py`：用冻结代码重放 7 个回合（无故障 848、812，带故障 803、801，801 关闭恢复与关闭导纳，失败案例 815），渲染广角、正面、近景三个机位和感知相机实际收到的画面，F1 时标出外力；每个回合都与最终批次记录逐字段核对一致。
