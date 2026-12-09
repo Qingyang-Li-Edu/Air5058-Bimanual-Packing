@@ -2,7 +2,7 @@
 
 两台 UR5e（Robotiq 2F-85 夹爪）在 MuJoCo 中把**釉面盘子**或**陶瓷花瓶**装入带缓冲垫的纸箱，折好顶盖后交给封箱机。控制器通过相机、编码器、腕部力传感器和 PLC 信号工作，并且能在运行中途遇到撞击或相机故障后恢复。
 
-**[报告 PDF](report/AIR5058_final_report.pdf)** · **[演示视频](report/AIR5058_demo_video.mp4)**
+**[报告 PDF](report/AIR5058_final_report.pdf)** · **[演示视频](report/AIR5058_demo_video.mp4)** · **[项目系统说明](docs/project_overview.md)**
 
 ## 1. 正常装箱
 
@@ -202,6 +202,6 @@ Final Project/
 
 ## 9. 更多文档
 
-完整方法、随机性设计、置信区间、消融分析、失败案例和开发中的主要修复见[报告](report/report.md)（[PDF](report/AIR5058_final_report.pdf)）。
+系统原理与流程通俗说明见[项目系统说明](docs/project_overview.md)；完整方法、随机性设计、置信区间、消融分析、失败案例和开发中的主要修复见[报告](report/report.md)（[PDF](report/AIR5058_final_report.pdf)）。
 
 v0.5 旧版本存档在远程分支 `archive/v0.5`。
